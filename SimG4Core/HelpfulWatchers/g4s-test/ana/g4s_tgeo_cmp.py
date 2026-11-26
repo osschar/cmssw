@@ -8,7 +8,9 @@ at mb_disc_zpad = 0.5 (`envs.C` beside this script's notes). DIFFUSE: its diffus
 Both from cmsSimGeom-Run4D123.root (tracker T35, as D128 here).
 
 Per track (one charged primary per event, the outgoing leg in the tracker, between the start of its first tracker
-hit and the end of its last, as in g4s_tkmat.py), each own Geant4 step is cut into pieces of at most 0.25 cm, and
+hit and the end of its last, as in g4s_tkmat.py), each own Geant4 step is cut into pieces of at most G4S_PIECE cm
+(default 0.02; 0.25 until 2026-11-26, which undersampled the table's 0.2 cm r cells at thin barrel supports and
+lowered the table / Geant4 ratio below |eta| 0.9 by 3-7 points, measured with g4s_tgeo_loc.py), and
 each piece is classified by its mid point (r, z) against the envelopes:
   g4_in, g4_out : Geant4 X0 (and lambda_I) inside any envelope / outside all of them
   tg_out        : the diffuse table integrated over the same pieces (its phi average along this track's (r, z))
@@ -17,7 +19,7 @@ the first and after the last hit are crossed completely; before 2026-11-22 15:00
 and the last hit were used, which cut those crossings short), Geant4's X0 inside it times |t_z| (normal incidence),
 by family, as a plain mean over crossings and area-weighted over r (1 cm rings, weight r), the way the TGeo session
 averages its disc budgets (a track hits a random point of the disc)."""
-import sys, math, collections
+import sys, os, math, collections
 import numpy as np
 import ROOT
 from SimG4Core.HelpfulWatchers.g4s_read import SnitchFile
@@ -91,7 +93,7 @@ for fn in sys.argv[3:]:
             x0, lam, _ = V[st.m_volume]
             if ln <= 0 or x0 <= 0:
                 continue
-            n = max(1, int(math.ceil(ln / 0.25)))
+            n = max(1, int(math.ceil(ln / float(os.environ.get("G4S_PIECE", "0.02")))))
             tz = abs(d[2]) / ln
             for j in range(n):
                 u = (j + 0.5) / n
