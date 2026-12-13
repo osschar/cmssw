@@ -110,9 +110,17 @@ namespace mkfit {
     static constexpr int kClusterSizeBits = 5;
     static constexpr int kMaxClusterSize = (1 << kClusterSizeBits) - 1;
 
+    // A pixel hit keeps its cluster's charge per cm of sensor thickness in charge_pcm, in units of
+    // kPixelChargeUnit electrons per cm (a MIP crossing at normal incidence gives about 8), with
+    // kPixelChargeMax meaning that value or more, and kPixelChargeUnknown when the producer gave none.
+    static constexpr float kPixelChargeUnit = 1e5f;
+    static constexpr int kPixelChargeMax = (1 << kChargePerCMBits) - 2;
+    static constexpr int kPixelChargeUnknown = (1 << kChargePerCMBits) - 1;
+
     struct PackedData {
       unsigned int detid_in_layer : kDetIdInLayerBits;
-      unsigned int charge_pcm : kChargePerCMBits;  // MIMI see set/get funcs; applicable for phase-0/1
+      // strips: see set/get funcs, applicable for phase-0/1; pixels: see setupAsPixel()
+      unsigned int charge_pcm : kChargePerCMBits;
       unsigned int span_rows : kClusterSizeBits;
       unsigned int span_cols : kClusterSizeBits;
 
@@ -141,9 +149,18 @@ namespace mkfit {
     static unsigned int maxChargePerCM() { return kMinChargePerCM + (((1 << kChargePerCMBits) - 2) << 3); }
     static unsigned int maxSpan() { return kMaxClusterSize; }
 
-    void setupAsPixel(unsigned int id, int rows, int cols) {
+    // pixel hits: the cluster's charge per cm of sensor thickness in electrons, rounded to kPixelChargeUnit and
+    // capped at kPixelChargeMax units; -1 when not known
+    float pixelChargePerCM() const {
+      return pdata_.charge_pcm == kPixelChargeUnknown ? -1.f : pdata_.charge_pcm * kPixelChargeUnit;
+    }
+
+    // charge_per_cm: the cluster's charge per cm of sensor thickness in electrons; < 0 when not known
+    void setupAsPixel(unsigned int id, int rows, int cols, float charge_per_cm = -1.f) {
       pdata_.detid_in_layer = id;
-      pdata_.charge_pcm = (1 << kChargePerCMBits) - 1;
+      pdata_.charge_pcm = charge_per_cm < 0.f
+                              ? kPixelChargeUnknown
+                              : std::min(kPixelChargeMax, int(charge_per_cm * (1.f / kPixelChargeUnit) + 0.5f));
       pdata_.span_rows = std::min(kMaxClusterSize, rows - 1);
       pdata_.span_cols = std::min(kMaxClusterSize, cols - 1);
     }

@@ -36,6 +36,10 @@ namespace mkfit {
     float dx2;  // 0 for rect; half-extent along x, top edge for trap
     float dy;   // half extent along y / less precise direction
     float dz;   // half thickness in z
+    // The pixel pitch along x and y (cm); 0 for a strip module and when not known. Only the four members
+    // above go to the geometry file (TrackerInfo::write_bin_file()), so a geometry read from a file has 0.
+    float pitch_x = 0.f;
+    float pitch_y = 0.f;
 
     // round to 1 mum precision
     float rmu(float x) { return std::round(1e4f * x) * 1e-4f; }
@@ -49,7 +53,9 @@ namespace mkfit {
     bool is_rect() const { return dx2 == 0.f; }
     bool is_trap() const { return dx2 != 0.f; }
 
-    bool operator==(const ModuleShape& s) const { return dx1 == s.dx1 && dx2 == s.dx2 && dy == s.dy && dz == s.dz; }
+    bool operator==(const ModuleShape& s) const {
+      return dx1 == s.dx1 && dx2 == s.dx2 && dy == s.dy && dz == s.dz && pitch_x == s.pitch_x && pitch_y == s.pitch_y;
+    }
   };
 
   struct ModuleInfo {

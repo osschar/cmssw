@@ -9,6 +9,8 @@
 #include "RecoTracker/TkDetLayers/interface/GeometricSearchTracker.h"
 #include "RecoTracker/Record/interface/TrackerRecoGeometryRecord.h"
 #include "Geometry/TrackerGeometryBuilder/interface/TrackerGeometry.h"
+#include "Geometry/CommonTopologies/interface/PixelGeomDetUnit.h"
+#include "Geometry/CommonTopologies/interface/PixelTopology.h"
 #include "Geometry/Records/interface/TrackerDigiGeometryRecord.h"
 
 #include "DataFormats/GeometrySurface/interface/RectangularPlaneBounds.h"
@@ -355,6 +357,11 @@ void MkFitGeometryESProducer::fillShapeAndPlacement(const GeomDet *det,
 #endif
   } else {
     throw cms::Exception("UnimplementedFeature") << "unsupported Bounds class";
+  }
+  if (const auto *pdu = dynamic_cast<const PixelGeomDetUnit *>(det)) {
+    const auto pitch = pdu->specificTopology().pitch();
+    ms.pitch_x = pitch.first;
+    ms.pitch_y = pitch.second;
   }
 
   const bool useMatched = false;
