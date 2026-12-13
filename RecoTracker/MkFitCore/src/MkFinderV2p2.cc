@@ -16,11 +16,16 @@
 //#define DEBUG
 #include "Debug.h"
 
-// Counters of the current TrLayerSearch, empty without MKFIT_TRACE.
+// Counters of the current TrLayerSearch, and of the search's work in this event (TrCompPerf), empty without
+// MKFIT_TRACE.
 #ifdef MKFIT_TRACE
 #define V2P2_TR_LS_COUNT(ls_id, field) (++mp_event->tr_layersearch(ls_id).field)
+#define V2P2_COUNT(field) (++mp_event->tr_comp_perf().field)
+#define V2P2_COUNT_ADD(field, n) (mp_event->tr_comp_perf().field += (n))
 #else
 #define V2P2_TR_LS_COUNT(ls_id, field) ((void)0)
+#define V2P2_COUNT(field) ((void)0)
+#define V2P2_COUNT_ADD(field, n) ((void)0)
 #endif
 
 //==============================================================================

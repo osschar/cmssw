@@ -14,14 +14,9 @@
 #include <list>
 #include <vector>
 
-// Per-layer policy counters, standalone only: see standalone/V2p2Diag.h. The
-// finder increments them through V2P2_COUNT() and V2P2_COUNT_ADD(), which expand
-// to nothing in the CMSSW build.
+// Standalone diagnostics of the finder (standalone/V2p2Diag.h); the calls are under MKFIT_STANDALONE.
 #if defined(MKFIT_STANDALONE)
 #include "RecoTracker/MkFitCore/standalone/V2p2Diag.h"
-#else
-#define V2P2_COUNT(field) ((void)0)
-#define V2P2_COUNT_ADD(field, n) ((void)0)
 #endif
 
 namespace mkfit {
