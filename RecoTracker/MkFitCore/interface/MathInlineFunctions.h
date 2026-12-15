@@ -15,7 +15,7 @@
 namespace mkfit {
 
   inline float squashPhiGeneral(float phi) {
-    return phi - std::floor(0.5 * Const::InvPI * (phi + Const::PI)) * Const::TwoPI;
+    return phi - std::floor(0.5f * Const::InvPI * (phi + Const::PI)) * Const::TwoPI;
   }
 
   inline float squashPhiMinimal(float phi) {

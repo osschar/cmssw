@@ -172,7 +172,7 @@ namespace mkfit {
         const float iptNew = p / (std::max(p - dP, 0.001f) * pt);  //stay above 1MeV
         P[3 * NN + n] = hasMat ? iptNew : ipt;
         // Bethe-Bloch straggling variance, the CMS EnergyLossUpdator form.
-        const float dEdx2 = (XI[n] * invCos / beta2) * wmax * (1 - beta2 * 0.5);
+        const float dEdx2 = (XI[n] * invCos / beta2) * wmax * (1 - beta2 * 0.5f);
 
         if constexpr (std::is_same_v<ErrT, MPlexLS>) {
           // multiple scattering, then the energy-loss term on (3,3)

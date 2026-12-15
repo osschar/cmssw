@@ -48,8 +48,8 @@ namespace mkfit {
           m_R_max(max),
           m_M_fac(M_size / (max - min)),
           m_N_fac(N_size / (max - min)),
-          m_M_lbhp(max - 0.5 / m_M_fac),
-          m_N_lbhp(max - 0.5 / m_N_fac),
+          m_M_lbhp(max - R(0.5) / m_M_fac),
+          m_N_lbhp(max - R(0.5) / m_N_fac),
           m_last_M_bin(M_size - 1),
           m_last_N_bin(N_size - 1) {
       // Requested number of bins must fit within the intended bit-field (declared by binnor, later).
