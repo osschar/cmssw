@@ -2,6 +2,7 @@
 #include "RecoTracker/MkFitCore/interface/PropagationConfig.h"
 
 #include <cassert>
+#include <cstddef>
 #include <cstring>
 
 namespace mkfit {
@@ -127,13 +128,17 @@ namespace mkfit {
   //==============================================================================
 
   namespace {
+    // ModuleShape goes to file without the pixel pitch, its first four floats
+    constexpr int s_moduleshape_streamed_size = offsetof(ModuleShape, pitch_x);
+    static_assert(s_moduleshape_streamed_size == 4 * sizeof(float), "ModuleShape streams dx1, dx2, dy, dz");
+
     struct GeomFileHeader {
       int f_magic = s_magic;
       int f_format_version = s_version;
       int f_sizeof_trackerinfo = sizeof(TrackerInfo);
       int f_sizeof_layerinfo = sizeof(LayerInfo);
       int f_sizeof_moduleinfo = sizeof(ModuleInfo);
-      int f_sizeof_moduleshape = sizeof(ModuleShape);
+      int f_sizeof_moduleshape = s_moduleshape_streamed_size;
       int f_n_layers = -1;
 
       // ---- everything above this line is the v3 header, byte for byte ----
@@ -251,7 +256,7 @@ namespace mkfit {
 
     for (int l = 0; l < fh.f_n_layers; ++l) {
       write_std_vec(fp, m_layers[l].m_modules);
-      write_std_vec(fp, m_layers[l].m_shapes);
+      write_std_vec(fp, m_layers[l].m_shapes, s_moduleshape_streamed_size);
     }
 
     // These two lines stream PARTS OF TrackerInfo AS IF THEY WERE PODs: the four
@@ -310,7 +315,8 @@ namespace mkfit {
     GeomFileHeader fh;
     fseek(fp, 0, SEEK_SET);
     fread(&fh, GeomFileHeader::size_of_version(version), 1, fp);
-    // Only ModuleInfo and ModuleShape are streamed at their full sizeof, so only
+    // Only ModuleInfo and ModuleShape are streamed at a fixed size (ModuleInfo its
+    // sizeof, ModuleShape its first four floats), so only
     // those two sizes are a statement about the file and only those two are
     // enforced. TrackerInfo is never streamed as a whole -- its vectors are
     // written one member at a time -- and LayerInfo is streamed as a prefix
@@ -320,7 +326,7 @@ namespace mkfit {
     // the other build unreadable, though not one streamed byte had moved. The
     // other two sizes are still written, and are reported on a mismatch.
     assert_sizeof_match(fh.f_sizeof_moduleinfo, sizeof(ModuleInfo), "ModuleInfo");
-    assert_sizeof_match(fh.f_sizeof_moduleshape, sizeof(ModuleShape), "ModuleShape");
+    assert_sizeof_match(fh.f_sizeof_moduleshape, s_moduleshape_streamed_size, "ModuleShape (streamed part)");
     if (fh.f_sizeof_trackerinfo != (int)sizeof(TrackerInfo) || fh.f_sizeof_layerinfo != (int)sizeof(LayerInfo))
       printf(
           "  note: TrackerInfo/LayerInfo sizes differ from this build (%d/%d on file, %zu/%zu here);"
@@ -358,7 +364,7 @@ namespace mkfit {
         li.m_detid2sid.insert({li.m_modules[m].detid, m});
       }
 
-      read_std_vec(fp, li.m_shapes);
+      read_std_vec(fp, li.m_shapes, s_moduleshape_streamed_size);
     }
 
     fread(&m_mat_range_z, 4 * sizeof(float), 1, fp);
@@ -390,8 +396,8 @@ namespace mkfit {
           for (int j = 0; j < li.n_shapes(); ++j) {
             const ModuleShape &ms = li.module_shape(j);
             const int w = precision + 1;
-            printf("    Shape id=%u: dx1=%.*f, dx2=%.*f, dy=%.*f, dz=%.*f\n",
-                   j, w, ms.dx1, w, ms.dx2, w, ms.dy, w, ms.dz);
+            printf("    Shape id=%u: dx1=%.*f, dx2=%.*f, dy=%.*f, dz=%.*f, pitch_x=%.*f, pitch_y=%.*f\n",
+                   j, w, ms.dx1, w, ms.dx2, w, ms.dy, w, ms.dz, w, ms.pitch_x, w, ms.pitch_y);
           }
           for (int j = 0; j < li.n_modules(); ++j) {
             const ModuleInfo& mi = li.module_info(j);
