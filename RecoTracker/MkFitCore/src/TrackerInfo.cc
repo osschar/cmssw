@@ -128,9 +128,10 @@ namespace mkfit {
   //==============================================================================
 
   namespace {
-    // ModuleShape goes to file without the pixel pitch, its first four floats
-    constexpr int s_moduleshape_streamed_size = offsetof(ModuleShape, pitch_x);
-    static_assert(s_moduleshape_streamed_size == 4 * sizeof(float), "ModuleShape streams dx1, dx2, dy, dz");
+    // ModuleShape on file: format 6 has all of it, format 5 its first four floats (no pitch)
+    constexpr int s_moduleshape_size_v5 = offsetof(ModuleShape, pitch_x);
+    static_assert(s_moduleshape_size_v5 == 4 * sizeof(float), "format 5 streams dx1, dx2, dy, dz");
+    static_assert(sizeof(ModuleShape) == 6 * sizeof(float), "format 6 streams dx1, dx2, dy, dz, pitch_x, pitch_y");
 
     struct GeomFileHeader {
       int f_magic = s_magic;
@@ -138,7 +139,7 @@ namespace mkfit {
       int f_sizeof_trackerinfo = sizeof(TrackerInfo);
       int f_sizeof_layerinfo = sizeof(LayerInfo);
       int f_sizeof_moduleinfo = sizeof(ModuleInfo);
-      int f_sizeof_moduleshape = s_moduleshape_streamed_size;
+      int f_sizeof_moduleshape = sizeof(ModuleShape);
       int f_n_layers = -1;
 
       // ---- everything above this line is the v3 header, byte for byte ----
@@ -156,7 +157,8 @@ namespace mkfit {
       constexpr static int s_magic = 0xB00F;
       // v5: f_geom_version, and ModuleInfo with the module material (52 bytes). Older
       // files are not read; regenerate them.
-      constexpr static int s_version = 5;
+      // v6: ModuleShape with the pitch (24 bytes). A v5 file is read with pitch 0.
+      constexpr static int s_version = 6;
       constexpr static int s_min_version = 5;
       constexpr static size_t s_v3_size = 7 * sizeof(int);
 
@@ -256,7 +258,7 @@ namespace mkfit {
 
     for (int l = 0; l < fh.f_n_layers; ++l) {
       write_std_vec(fp, m_layers[l].m_modules);
-      write_std_vec(fp, m_layers[l].m_shapes, s_moduleshape_streamed_size);
+      write_std_vec(fp, m_layers[l].m_shapes);
     }
 
     // These two lines stream PARTS OF TrackerInfo AS IF THEY WERE PODs: the four
@@ -316,7 +318,7 @@ namespace mkfit {
     fseek(fp, 0, SEEK_SET);
     fread(&fh, GeomFileHeader::size_of_version(version), 1, fp);
     // Only ModuleInfo and ModuleShape are streamed at a fixed size (ModuleInfo its
-    // sizeof, ModuleShape its first four floats), so only
+    // sizeof, ModuleShape its sizeof from v6 and its first four floats in v5), so only
     // those two sizes are a statement about the file and only those two are
     // enforced. TrackerInfo is never streamed as a whole -- its vectors are
     // written one member at a time -- and LayerInfo is streamed as a prefix
@@ -326,7 +328,10 @@ namespace mkfit {
     // the other build unreadable, though not one streamed byte had moved. The
     // other two sizes are still written, and are reported on a mismatch.
     assert_sizeof_match(fh.f_sizeof_moduleinfo, sizeof(ModuleInfo), "ModuleInfo");
-    assert_sizeof_match(fh.f_sizeof_moduleshape, s_moduleshape_streamed_size, "ModuleShape (streamed part)");
+    const int shape_size = version >= 6 ? (int)sizeof(ModuleShape) : s_moduleshape_size_v5;
+    assert_sizeof_match(fh.f_sizeof_moduleshape, shape_size, "ModuleShape (streamed part)");
+    if (version < 6)
+      printf("  note: format %d stores no module pitch; ModuleShape::pitch_x and pitch_y are 0.\n", version);
     if (fh.f_sizeof_trackerinfo != (int)sizeof(TrackerInfo) || fh.f_sizeof_layerinfo != (int)sizeof(LayerInfo))
       printf(
           "  note: TrackerInfo/LayerInfo sizes differ from this build (%d/%d on file, %zu/%zu here);"
@@ -364,7 +369,7 @@ namespace mkfit {
         li.m_detid2sid.insert({li.m_modules[m].detid, m});
       }
 
-      read_std_vec(fp, li.m_shapes, s_moduleshape_streamed_size);
+      read_std_vec(fp, li.m_shapes, shape_size);
     }
 
     fread(&m_mat_range_z, 4 * sizeof(float), 1, fp);

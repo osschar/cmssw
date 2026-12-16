@@ -36,8 +36,9 @@ namespace mkfit {
     float dx2;  // 0 for rect; half-extent along x, top edge for trap
     float dy;   // half extent along y / less precise direction
     float dz;   // half thickness in z
-    // The pixel pitch along x and y (cm); 0 for a strip module and when not known. Only the four members
-    // above go to the geometry file (TrackerInfo::write_bin_file()), so a geometry read from a file has 0.
+    // The pitch along x and y (cm) of a module with a pixel topology: for a strip sensor of the phase-2 outer
+    // tracker pitch_y is the strip length. 0 for a module with a strip topology, and in a geometry read from a
+    // file of format 5 or older.
     float pitch_x = 0.f;
     float pitch_y = 0.f;
 
