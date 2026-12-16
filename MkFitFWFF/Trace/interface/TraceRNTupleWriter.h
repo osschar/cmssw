@@ -74,8 +74,14 @@
 //   z and err (the hit as mkFit has it: Hit::position() and Hit::errArray(),
 //   the symmetric 3x3 covariance as xx, xy, yy, xz, yz, zz), detid (the CMSSW
 //   DetId), det_in_layer (Hit::detIDinLayer()), charge_pcm
-//   (Hit::chargePerCM()), span_rows and span_cols (Hit::spanRows(),
-//   spanCols()).
+//   (Hit::chargePerCM(), the strip decoding of the packed charge slot),
+//   span_rows and span_cols (Hit::spanRows(), spanCols()), and, in files since
+//   2026-12-15, charge_raw: the packed 8-bit charge slot itself. For a pixel
+//   hit it is the cluster charge per cm of sensor thickness in units of
+//   Hit::kPixelChargeUnit (1e5 electrons/cm), Hit::kPixelChargeMax (254)
+//   meaning that or more, Hit::kPixelChargeUnknown (255) meaning not given;
+//   Hit::pixelChargePerCM() is charge_raw x 1e5, or -1 for 255. For an
+//   outer-tracker hit it is the slot that Hit::chargePerCM() decodes.
 //   "Inputs", one entry per event: the beam spot of mkFit's EventOfHits
 //   (bs_x, bs_y, bs_z, bs_sigma_z, bs_width_x, bs_width_y, bs_dxdz, bs_dydz),
 //   n_hits_pixel and n_hits_outer (the sizes of the two hit vectors, i.e. the
@@ -83,7 +89,16 @@
 //   the EventOfHits (n_phi_bins, and per dead bin dead_layer, dead_q_bin,
 //   dead_phi_bin), and the identity of mkFit's TrackerInfo: geom_md5 (the md5
 //   of TrackerInfo::write_bin_file() with geom_version as its stamp) and
-//   geom_version.
+//   geom_version. In files since 2026-12-15 also: eoh_label (the EventOfHits
+//   product read, as module:instance:process), bs_label (the beamSpot
+//   parameter of the module that made it, InputTag::encode(), read from that
+//   module's parameter set through the product's provenance), bsp_label (the
+//   reco::BeamSpot product whose values follow, module:instance:process;
+//   empty when none was read), and that product's values: bsp_x0, bsp_y0,
+//   bsp_z0, bsp_sigma_z, bsp_width_x, bsp_width_y, bsp_dxdz, bsp_dydz
+//   (double; x0(), y0(), z0(), sigmaZ(), BeamWidthX(), BeamWidthY(), dxdz(),
+//   dydz(); NaN when none was read) and bsp_type (type(); -100 when none was
+//   read).
 //   "Geometry", one entry per distinct geom_md5 in the file, written with the
 //   first event that has it: md5, version, and bin, the bytes of that file.
 //
@@ -144,6 +159,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -229,11 +245,21 @@ namespace mkfit_fwff {
       std::vector<std::uint32_t> detid;
       std::vector<std::uint16_t> det_in_layer, charge_pcm;
       std::vector<std::uint8_t> span_rows, span_cols;
+      std::vector<std::uint8_t> charge_raw;  // the packed charge slot that charge_pcm decodes
     };
     std::vector<LayerHits> layers;
 
     // mkfit::BeamSpot of the EventOfHits.
     float bs_x = 0, bs_y = 0, bs_z = 0, bs_sigma_z = 0, bs_width_x = 0, bs_width_y = 0, bs_dxdz = 0, bs_dydz = 0;
+    // Where the beam spot came from: the EventOfHits product, its producer's beamSpot parameter, and the
+    // reco::BeamSpot product read here with its values (NaN and type -100 when none was read).
+    std::string eoh_label, bs_label, bsp_label;
+    double bsp_x0 = std::numeric_limits<double>::quiet_NaN(), bsp_y0 = std::numeric_limits<double>::quiet_NaN(),
+           bsp_z0 = std::numeric_limits<double>::quiet_NaN(), bsp_sigma_z = std::numeric_limits<double>::quiet_NaN(),
+           bsp_width_x = std::numeric_limits<double>::quiet_NaN(),
+           bsp_width_y = std::numeric_limits<double>::quiet_NaN(), bsp_dxdz = std::numeric_limits<double>::quiet_NaN(),
+           bsp_dydz = std::numeric_limits<double>::quiet_NaN();
+    std::int32_t bsp_type = -100;
     std::int32_t n_hits_pixel = 0, n_hits_outer = 0;
     // The dead bins of the EventOfHits' layers, LayerOfHits::isBinDead(phi bin, q bin).
     std::int32_t n_phi_bins = 0;

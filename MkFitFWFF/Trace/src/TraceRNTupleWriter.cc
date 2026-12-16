@@ -486,6 +486,10 @@ namespace mkfit_fwff {
         model->MakeField<std::vector<std::uint16_t>>("charge_pcm", "Hit::chargePerCM()");
         model->MakeField<std::vector<std::uint8_t>>("span_rows", "Hit::spanRows()");
         model->MakeField<std::vector<std::uint8_t>>("span_cols", "Hit::spanCols()");
+        model->MakeField<std::vector<std::uint8_t>>(
+            "charge_raw",
+            "the packed charge slot charge_pcm decodes; pixels: charge per cm in units of Hit::kPixelChargeUnit, 254 "
+            "that or more, 255 unknown");
         open(std::move(model), "Hits", dir, o);
       }
 
@@ -505,6 +509,7 @@ namespace mkfit_fwff {
           m_entry->BindRawPtr("charge_pcm", &l.charge_pcm);
           m_entry->BindRawPtr("span_rows", &l.span_rows);
           m_entry->BindRawPtr("span_cols", &l.span_cols);
+          m_entry->BindRawPtr("charge_raw", &l.charge_raw);
           fillOne(fileMutex);
         }
       }
@@ -530,8 +535,19 @@ namespace mkfit_fwff {
         model->MakeField<std::vector<std::int32_t>>("dead_phi_bin", "its phi bin");
         model->MakeField<std::string>("geom_md5", "md5 of TrackerInfo::write_bin_file() of the job's TrackerInfo");
         model->MakeField<std::string>("geom_version", "the stamp written into that file");
+        model->MakeField<std::string>("eoh_label", "the EventOfHits product read, module:instance:process");
+        model->MakeField<std::string>(
+            "bs_label", "beamSpot parameter of the EventOfHits' producer, from its parameter set (provenance)");
+        model->MakeField<std::string>("bsp_label",
+                                      "the reco::BeamSpot product of the bsp_ fields, module:instance:process");
+        for (const char* n : kBspNames)
+          model->MakeField<double>(n, "that reco::BeamSpot's value; NaN when none was read");
+        model->MakeField<std::int32_t>("bsp_type", "that reco::BeamSpot's type(); -100 when none was read");
         open(std::move(model), "Inputs", dir, o);
       }
+
+      static constexpr const char* kBspNames[8] = {
+          "bsp_x0", "bsp_y0", "bsp_z0", "bsp_sigma_z", "bsp_width_x", "bsp_width_y", "bsp_dxdz", "bsp_dydz"};
 
     private:
       void fillRows(const Batch& b, std::mutex& fileMutex) override {
@@ -549,6 +565,14 @@ namespace mkfit_fwff {
         m_entry->BindRawPtr("dead_phi_bin", &t.dead_phi_bin);
         m_entry->BindRawPtr("geom_md5", &t.geom_md5);
         m_entry->BindRawPtr("geom_version", &t.geom_version);
+        m_entry->BindRawPtr("eoh_label", &t.eoh_label);
+        m_entry->BindRawPtr("bs_label", &t.bs_label);
+        m_entry->BindRawPtr("bsp_label", &t.bsp_label);
+        const double* bsp[8] = {
+            &t.bsp_x0, &t.bsp_y0, &t.bsp_z0, &t.bsp_sigma_z, &t.bsp_width_x, &t.bsp_width_y, &t.bsp_dxdz, &t.bsp_dydz};
+        for (int i = 0; i < 8; ++i)
+          m_entry->BindRawPtr(kBspNames[i], bsp[i]);
+        m_entry->BindRawPtr("bsp_type", &t.bsp_type);
         fillOne(fileMutex);
       }
     };

@@ -10,8 +10,16 @@
 // - Hits: every hit of the two MkFitHitWrappers that has a layer, the Hit as mkFit has it (position, covariance,
 //   detIDinLayer, charge per cm, spans) and its module's DetId. A hit's index is the one the records use, the index
 //   of its cluster in the cluster collection (convertHits.h); the module checks that for every hit
-//   (cluster_idx_mismatch below).
-// - The beam spot, as MkFitEventOfHitsProducer set it into the EventOfHits (mkfit::BeamSpot).
+//   (cluster_idx_mismatch below). The charge goes in twice: as Hit::chargePerCM() (charge_pcm, the strip decoding)
+//   and as the packed 8-bit slot it decodes (charge_raw), which for a pixel hit is the cluster charge per cm in units
+//   of Hit::kPixelChargeUnit (Hit::setupAsPixel()).
+// - The beam spot, as MkFitEventOfHitsProducer set it into the EventOfHits (mkfit::BeamSpot), and where it came
+//   from: the beamSpot parameter of the module that made the EventOfHits product, read from that module's parameter
+//   set through the product's provenance (bs_label). When the module is given a beamSpot itself (the configs take it
+//   from the producer's parameter), it reads that reco::BeamSpot and writes its values next to mkFit's (bsp_*);
+//   at every event it checks that the product read is the one the producer's parameter names (module label and
+//   instance, and the process when the parameter gives one), and throws if not. It also looks the product up among
+//   the EventOfHits product's parents (bs_parent below: 1 found, 0 not, -1 no parentage recorded).
 // - The dead regions as mkFit uses them: the EventOfHits keeps only the bins they make dead
 //   (LayerOfHits::isBinDead()), not the regions MkFitEventOfHitsProducer gave it, so the bins are written.
 // - The geometry: the md5 of the file TrackerInfo::write_bin_file(geometryVersion) writes for the job's TrackerInfo,
@@ -25,6 +33,11 @@
 //     count or hit vector is not the wrapper's> n_hits_pixel=<n> n_hits_outer=<n> bs=<x>,<y>,<z>,<sigmaZ>,<width x>,
 //     <width y>,<dxdz>,<dydz> dead_bins=<n> dead_layers=<layers with one> geom_md5=<md5> geom_version=<stamp>
 //     geom_bytes=<n> geom_written=<0|1> pass=<the inputs' pass> ms=<time>
+// and one more:
+//   MKFITINPUTSBS <run>:<lumi>:<event> <module> eoh=<eoh_label> eoh_type=<the producer's module type>
+//     bs_label=<bs_label> bsp_label=<bsp_label> bs_parent=<1|0|-1> bsp=<x0>,<y0>,<z0>,<sigmaZ>,<width x>,<width y>,
+//     <dxdz>,<dydz> bsp_type=<type> pix_hits=<pixel hits> pix_charge_known=<charge_raw not 255>
+//     pix_charge_max=<charge_raw 254> pix_charge_zero=<charge_raw 0>
 
 #include "FWCore/Framework/interface/Event.h"
 #include "FWCore/Framework/interface/EventSetup.h"
@@ -37,8 +50,14 @@
 #include "FWCore/Utilities/interface/Digest.h"
 #include "FWCore/Utilities/interface/Exception.h"
 
+#include "DataFormats/BeamSpot/interface/BeamSpot.h"
+#include "DataFormats/Provenance/interface/Parentage.h"
+#include "DataFormats/Provenance/interface/ProductProvenance.h"
+#include "DataFormats/Provenance/interface/Provenance.h"
 #include "DataFormats/TrackerRecHit2D/interface/BaseTrackerRecHit.h"
 #include "DataFormats/TrackerRecHit2D/interface/OmniClusterRef.h"
+#include "FWCore/Framework/interface/getProducerParameterSet.h"
+#include "FWCore/Utilities/interface/InputTag.h"
 
 #include "RecoTracker/MkFit/interface/MkFitClusterIndexToHit.h"
 #include "RecoTracker/MkFit/interface/MkFitEventOfHits.h"
@@ -95,6 +114,8 @@ namespace mkfit_fwff {
     const edm::EDGetTokenT<std::vector<int>> pixelLayerToken_;
     const edm::EDGetTokenT<std::vector<int>> stripLayerToken_;
     const edm::EDGetTokenT<MkFitEventOfHits> eventOfHitsToken_;
+    const edm::InputTag beamSpotTag_;
+    edm::EDGetTokenT<reco::BeamSpot> beamSpotToken_;
     const edm::ESGetToken<MkFitGeometry, TrackerRecoGeometryRecord> mkFitGeomToken_;
 
     mutable std::mutex geomMutex_;
@@ -113,7 +134,11 @@ namespace mkfit_fwff {
         pixelLayerToken_(consumes(iConfig.getParameter<edm::InputTag>("pixelHits"))),
         stripLayerToken_(consumes(iConfig.getParameter<edm::InputTag>("stripHits"))),
         eventOfHitsToken_(consumes(iConfig.getParameter<edm::InputTag>("eventOfHits"))),
-        mkFitGeomToken_(esConsumes()) {}
+        beamSpotTag_(iConfig.getParameter<edm::InputTag>("beamSpot")),
+        mkFitGeomToken_(esConsumes()) {
+    if (!beamSpotTag_.label().empty())
+      beamSpotToken_ = consumes(beamSpotTag_);
+  }
 
   void MkFitTraceInputs::fillDescriptions(edm::ConfigurationDescriptions& descriptions) {
     edm::ParameterSetDescription desc;
@@ -124,6 +149,10 @@ namespace mkfit_fwff {
     desc.add<edm::InputTag>("stripHits", edm::InputTag("mkFitSiPhase2Hits"));
     desc.add<edm::InputTag>("eventOfHits", edm::InputTag("mkFitEventOfHits"))
         ->setComment("the producer's EventOfHits: the beam spot and the dead bins");
+    desc.add<edm::InputTag>("beamSpot", edm::InputTag())
+        ->setComment(
+            "the reco::BeamSpot whose values are written next to mkFit's: the one the EventOfHits' producer reads, "
+            "checked against that producer's parameter set at every event; empty: none is read");
     desc.add<std::string>("geometryVersion", "")
         ->setComment(
             "the stamp written into the geometry file whose md5 is taken; as DumpMkFitGeometry's geometryVersion");
@@ -172,7 +201,8 @@ namespace mkfit_fwff {
     iEvent.get(mkFitOutputToken_);
 
     const auto& trackerInfo = iSetup.getData(mkFitGeomToken_).trackerInfo();
-    const mkfit::EventOfHits& eoh = iEvent.get(eventOfHitsToken_).get();
+    const edm::Handle<MkFitEventOfHits> eohHandle = iEvent.getHandle(eventOfHitsToken_);
+    const mkfit::EventOfHits& eoh = eohHandle->get();
     const MkFitHitWrapper& pixelHits = iEvent.get(pixelHitsToken_);
     const MkFitHitWrapper& stripHits = iEvent.get(stripHitsToken_);
 
@@ -187,9 +217,11 @@ namespace mkfit_fwff {
       T.layers[l].layer = l;
 
     long long nHits = 0, nClusterMismatch = 0;
+    long long nPix = 0, nPixChargeKnown = 0, nPixChargeMax = 0, nPixChargeZero = 0;
     auto doHits = [&](const MkFitHitWrapper& wrapper,
                       const MkFitClusterIndexToHit& clusterIndex,
-                      const std::vector<int>& layerOf) {
+                      const std::vector<int>& layerOf,
+                      bool pixel) {
       for (int i = 0; i < (int)layerOf.size(); ++i) {
         const int ilay = layerOf[i];
         if (ilay < 0)
@@ -212,10 +244,21 @@ namespace mkfit_fwff {
         L.charge_pcm.push_back(h.chargePerCM());
         L.span_rows.push_back(h.spanRows());
         L.span_cols.push_back(h.spanCols());
+        // The packed slot back from Hit::chargePerCM(), which is 0 for slot 0 and
+        // ((slot - 1) << 3) + kMinChargePerCM otherwise; Hit has no accessor for the slot itself.
+        const unsigned int cpcm = h.chargePerCM();
+        const unsigned int slot = cpcm == 0 ? 0 : ((cpcm - mkfit::Hit::minChargePerCM()) >> 3) + 1;
+        L.charge_raw.push_back(slot);
+        if (pixel) {
+          ++nPix;
+          nPixChargeKnown += slot != (unsigned int)mkfit::Hit::kPixelChargeUnknown;
+          nPixChargeMax += slot == (unsigned int)mkfit::Hit::kPixelChargeMax;
+          nPixChargeZero += slot == 0;
+        }
       }
     };
-    doHits(pixelHits, iEvent.get(pixelClusterIndexToken_), iEvent.get(pixelLayerToken_));
-    doHits(stripHits, iEvent.get(stripClusterIndexToken_), iEvent.get(stripLayerToken_));
+    doHits(pixelHits, iEvent.get(pixelClusterIndexToken_), iEvent.get(pixelLayerToken_), true);
+    doHits(stripHits, iEvent.get(stripClusterIndexToken_), iEvent.get(stripLayerToken_), false);
     T.n_hits_pixel = pixelHits.hits().size();
     T.n_hits_outer = stripHits.hits().size();
 
@@ -239,6 +282,53 @@ namespace mkfit_fwff {
     T.bs_width_y = bs.beamWidthY;
     T.bs_dxdz = bs.dxdz;
     T.bs_dydz = bs.dydz;
+
+    // Where that beam spot came from: the beamSpot parameter of the module that made the EventOfHits product, from
+    // the parameter set its provenance names.
+    auto branchLabel = [](const edm::Provenance& p) {
+      return p.moduleLabel() + ":" + p.productInstanceName() + ":" + p.processName();
+    };
+    const edm::Provenance& eohProv = *eohHandle.provenance();
+    T.eoh_label = branchLabel(eohProv);
+    const edm::ParameterSet& eohPS = *edm::getProducerParameterSet(eohProv, iEvent.processHistory());
+    const std::string eohType = eohPS.getParameter<std::string>("@module_type");
+    const bool eohHasBs = eohPS.existsAs<edm::InputTag>("beamSpot");
+    const edm::InputTag eohBs = eohHasBs ? eohPS.getParameter<edm::InputTag>("beamSpot") : edm::InputTag();
+    if (eohHasBs)
+      T.bs_label = eohBs.encode();
+    int bsParent = -1;
+    if (!beamSpotTag_.label().empty()) {
+      const edm::Handle<reco::BeamSpot> bsHandle = iEvent.getHandle(beamSpotToken_);
+      const edm::Provenance& bsProv = *bsHandle.provenance();
+      // The producer's tag, resolved as the framework does: an empty process takes the latest, which is what this
+      // module's own tag got when it has no process either.
+      const std::string& wantProcess = eohBs.process();
+      const bool processOk =
+          wantProcess.empty() || wantProcess == bsProv.processName() ||
+          (wantProcess == edm::InputTag::kCurrentProcess && bsProv.processName() == eohProv.processName());
+      if (!eohHasBs || eohBs.label() != bsProv.moduleLabel() || eohBs.instance() != bsProv.productInstanceName() ||
+          !processOk || (wantProcess.empty() && !beamSpotTag_.process().empty()))
+        throw cms::Exception("Configuration")
+            << "MkFitTraceInputs: beamSpot " << beamSpotTag_.encode() << " reads " << branchLabel(bsProv)
+            << ", but the EventOfHits' producer " << eohProv.moduleLabel() << " (" << eohType << ") has beamSpot "
+            << (eohHasBs ? eohBs.encode() : std::string("(none)"));
+      T.bsp_label = branchLabel(bsProv);
+      const reco::BeamSpot& b = *bsHandle;
+      T.bsp_x0 = b.x0();
+      T.bsp_y0 = b.y0();
+      T.bsp_z0 = b.z0();
+      T.bsp_sigma_z = b.sigmaZ();
+      T.bsp_width_x = b.BeamWidthX();
+      T.bsp_width_y = b.BeamWidthY();
+      T.bsp_dxdz = b.dxdz();
+      T.bsp_dydz = b.dydz();
+      T.bsp_type = b.type();
+      // The products the EventOfHits' producer read, when the framework recorded them.
+      if (const edm::ProductProvenance* pp = eohProv.productProvenance()) {
+        const std::vector<edm::BranchID>& parents = pp->parentage().parents();
+        bsParent = std::find(parents.begin(), parents.end(), bsProv.branchID()) != parents.end() ? 1 : 0;
+      }
+    }
 
     using LoH = mkfit::LayerOfHits;
     T.n_phi_bins = LoH::axis_phi_t::c_N_end;
@@ -296,7 +386,35 @@ namespace mkfit_fwff {
                   geomWritten ? 1 : 0,
                   pass,
                   std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
-    std::cout << buf << std::endl;
+    char buf2[2048];
+    std::snprintf(buf2,
+                  sizeof(buf2),
+                  "MKFITINPUTSBS %u:%u:%llu %s eoh=%s eoh_type=%s bs_label=%s bsp_label=%s bs_parent=%d "
+                  "bsp=%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g bsp_type=%d pix_hits=%lld pix_charge_known=%lld "
+                  "pix_charge_max=%lld pix_charge_zero=%lld",
+                  T.run,
+                  T.lumi,
+                  T.event,
+                  module_.c_str(),
+                  T.eoh_label.c_str(),
+                  eohType.c_str(),
+                  T.bs_label.c_str(),
+                  T.bsp_label.c_str(),
+                  bsParent,
+                  T.bsp_x0,
+                  T.bsp_y0,
+                  T.bsp_z0,
+                  T.bsp_sigma_z,
+                  T.bsp_width_x,
+                  T.bsp_width_y,
+                  T.bsp_dxdz,
+                  T.bsp_dydz,
+                  T.bsp_type,
+                  nPix,
+                  nPixChargeKnown,
+                  nPixChargeMax,
+                  nPixChargeZero);
+    std::cout << buf << "\n" << buf2 << std::endl;
   }
 
 }  // namespace mkfit_fwff
