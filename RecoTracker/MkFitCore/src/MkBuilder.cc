@@ -1139,7 +1139,7 @@ namespace mkfit {
 
       TBB_PARALLEL_FOR(rosi.tbb_blk_rng_std(adaptiveSPT), [&](const tbb::blocked_range<int> &cands) {
         auto mkfndr = g_exe_ctx.m_finders.makeOrGet();
-        mkfndr->setup_bkfit(prop_config, m_job->m_iter_config, m_job->steering_params(region), m_event);
+        mkfndr->setup_bkfit(prop_config, m_job->m_iter_config, m_job->steering_params(region), m_event, m_trace);
 
         for (int icand = cands.begin(); icand < cands.end(); icand += NN) {
           const int end = std::min(icand + NN, cands.end());
