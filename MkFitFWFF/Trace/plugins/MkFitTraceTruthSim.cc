@@ -34,14 +34,14 @@
 // - The ancestor rule (sourceAncestor, empty: not written): the SimTrack with the most charge of the cluster, own and
 //   secondary together (the secondary charge counts for the SimTrack whose id it carries, as TrackingParticles count
 //   it), any charge; orphan charge counts for none.
-// - The sim tracks, the same list for both sources: every charged SimTrack with at least one own sim hit in the
-//   tracker (the simHits vectors), and every SimTrack the ancestor rule labels a hit with; in the order of the
-//   crossing's SimTracks. A sim track's label is its index. Its state at production: the position of its SimVertex,
-//   the SimTrack's momentum, its charge, as floats, with the placeholder covariance of the other sources (each
-//   variance the square of its value), in CCS; the production type from the event id (signal: bunch crossing 0,
-//   event 0; in-time pileup: bunch crossing 0; out-of-time pileup otherwise). Its hits: the hits it labels, in the time
-//   of flight of their sim hit below, then layer and index. chi2: as the source "ntuple" gives it, the number of
-//   mkFit layers with a valid hit on the first track (tracks, by trackAssociator's associateSimToReco) of the
+// - The sim tracks, the same list for both sources: every charged SimTrack with at least one own sim hit in the tracker
+//   (the simHits vectors), and every SimTrack the ancestor rule labels a hit with; in the order of the crossing's
+//   SimTracks. A sim track's label is its index. Its state at production: the position of its SimVertex, the SimTrack's
+//   momentum, its charge, as floats, with the placeholder covariance of the other sources (each Cartesian variance the
+//   square of its value, stored curvilinear); the production type from the event id (signal: bunch crossing 0, event 0;
+//   in-time pileup: bunch crossing 0; out-of-time pileup otherwise). Its hits: the hits it labels, in the time of
+//   flight of their sim hit below, then layer and index. chi2: as the source "ntuple" gives it, the number of mkFit
+//   layers with a valid hit on the first track (tracks, by trackAssociator's associateSimToReco) of the
 //   TrackingParticle of the tpSources entry named by chi2Source that lists the SimTrack among its g4Tracks; 0 without
 //   one.
 // - SimHitStates_<source>, per labelled hit: the label's own sim hit with the most charge in the cluster (the
@@ -725,8 +725,12 @@ namespace mkfit_fwff {
       err.At(3, 3) = px * px;
       err.At(4, 4) = py * py;
       err.At(5, 5) = pz * pz;
-      mkfit::TrackState state(stCharge[stOfSim[k]], mkfit::SVector3(vx, vy, vz), mkfit::SVector3(px, py, pz), err);
+      // As writeMemoryFile: the placeholder in Cartesian coordinates, taken to CCS and stored curvilinear.
+      mkfit::TrackState state(
+          stCharge[stOfSim[k]], mkfit::SVector3(vx, vy, vz), mkfit::SVector3(px, py, pz), mkfit::SMatrixSym55());
+      const mkfit::SMatrix66 jacCart2CCS = state.jacobianCartesianToCCS(px, py, pz);
       state.convertFromCartesianToCCS();
+      state.setErrorsFromCCS(ROOT::Math::Similarity(jacCart2CCS, err));
       int nlay = 0;
       if (chi2Source_ >= 0) {
         const int tp = tpOfSt[chi2Source_][stOfSim[k]];

@@ -74,14 +74,14 @@
 //   z and err (the hit as mkFit has it: Hit::position() and Hit::errArray(),
 //   the symmetric 3x3 covariance as xx, xy, yy, xz, yz, zz), detid (the CMSSW
 //   DetId), det_in_layer (Hit::detIDinLayer()), charge_pcm
-//   (Hit::chargePerCM(), the strip decoding of the packed charge slot),
+//   (Hit::stripChargePerCM(), the strip decoding of the packed charge slot),
 //   span_rows and span_cols (Hit::spanRows(), spanCols()), and, in files since
 //   2026-12-15, charge_raw: the packed 8-bit charge slot itself. For a pixel
 //   hit it is the cluster charge per cm of sensor thickness in units of
 //   Hit::kPixelChargeUnit (1e5 electrons/cm), Hit::kPixelChargeMax (254)
 //   meaning that or more, Hit::kPixelChargeUnknown (255) meaning not given;
 //   Hit::pixelChargePerCM() is charge_raw x 1e5, or -1 for 255. For an
-//   outer-tracker hit it is the slot that Hit::chargePerCM() decodes.
+//   outer-tracker hit it is the slot that Hit::stripChargePerCM() decodes.
 //   "Inputs", one entry per event: the beam spot of mkFit's EventOfHits
 //   (bs_x, bs_y, bs_z, bs_sigma_z, bs_width_x, bs_width_y, bs_dxdz, bs_dydz),
 //   n_hits_pixel and n_hits_outer (the sizes of the two hit vectors, i.e. the

@@ -35,11 +35,11 @@
 //   label (SimHitStates_<source>: Event::simHitStates_, and Event::simTrackStates_ as the state at the sim hit).
 //   Computed in floats as writeMemoryFile computes them from the ntuple's float branches, without fused multiply-adds
 //   (normNoFma()).
-// - Sim tracks: every TrackingParticle, in order; the state at its parent vertex with the placeholder covariance
-//   (each variance the square of its value) in CCS; the production type from the event id; chi2 = the number of
-//   mkFit layers with a valid pixel or outer-tracker hit on its first track (0 without one); hits: for each sim hit in
-//   time order, its rec hits in their order, as (mkFit layer, cluster index). No hit is filtered here; the loader
-//   filters the hits of other labels (Event::filterOutMislabeledHitsInSimTracks()), as the standalone does.
+// - Sim tracks: every TrackingParticle, in order; the state at its parent vertex with the placeholder covariance (each
+//   Cartesian variance the square of its value, stored curvilinear); the production type from the event id; chi2 = the
+//   number of mkFit layers with a valid pixel or outer-tracker hit on its first track (0 without one); hits: for each
+//   sim hit in time order, its rec hits in their order, as (mkFit layer, cluster index). No hit is filtered here; the
+//   loader filters the hits of other labels (Event::filterOutMislabeledHitsInSimTracks()), as the standalone does.
 // - Seed labels (TruthSeeds_<source> sim): for each TrackingParticle in order whose first track's seed is one of
 //   seeds (the producer's input seeds), that seed gets the TrackingParticle's index; a later one overwrites it.
 //   writeMemoryFile keeps the initialStep and hltIter0 seeds with at least 3 pixel hits; every input seed is written
@@ -481,8 +481,11 @@ namespace mkfit_fwff {
       err.At(3, 3) = px * px;
       err.At(4, 4) = py * py;
       err.At(5, 5) = pz * pz;
-      mkfit::TrackState state((int)tp.charge(), pos, mom, err);
+      // As writeMemoryFile: the placeholder in Cartesian coordinates, taken to CCS and stored curvilinear.
+      mkfit::TrackState state((int)tp.charge(), pos, mom, mkfit::SMatrixSym55());
+      const mkfit::SMatrix66 jacCart2CCS = state.jacobianCartesianToCCS(px, py, pz);
       state.convertFromCartesianToCCS();
+      state.setErrorsFromCCS(ROOT::Math::Similarity(jacCart2CCS, err));
       mkfit::Track& t = T.simTracks.emplace_back(state, float(nlay), s, 0, nullptr);
       if (tp.eventId().bunchCrossing() == 0)
         t.setProdType(tp.eventId().event() == 0 ? mkfit::Track::ProdType::Signal : mkfit::Track::ProdType::InTimePU);

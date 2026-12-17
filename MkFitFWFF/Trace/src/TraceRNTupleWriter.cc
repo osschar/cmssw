@@ -483,7 +483,7 @@ namespace mkfit_fwff {
             "err", "Hit::errArray(), the symmetric 3x3 covariance: xx, xy, yy, xz, yz, zz");
         model->MakeField<std::vector<std::uint32_t>>("detid", "the CMSSW DetId of the hit's module");
         model->MakeField<std::vector<std::uint16_t>>("det_in_layer", "Hit::detIDinLayer()");
-        model->MakeField<std::vector<std::uint16_t>>("charge_pcm", "Hit::chargePerCM()");
+        model->MakeField<std::vector<std::uint16_t>>("charge_pcm", "Hit::stripChargePerCM()");
         model->MakeField<std::vector<std::uint8_t>>("span_rows", "Hit::spanRows()");
         model->MakeField<std::vector<std::uint8_t>>("span_cols", "Hit::spanCols()");
         model->MakeField<std::vector<std::uint8_t>>(

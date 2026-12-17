@@ -10,7 +10,7 @@
 // - Hits: every hit of the two MkFitHitWrappers that has a layer, the Hit as mkFit has it (position, covariance,
 //   detIDinLayer, charge per cm, spans) and its module's DetId. A hit's index is the one the records use, the index
 //   of its cluster in the cluster collection (convertHits.h); the module checks that for every hit
-//   (cluster_idx_mismatch below). The charge goes in twice: as Hit::chargePerCM() (charge_pcm, the strip decoding)
+//   (cluster_idx_mismatch below). The charge goes in twice: as Hit::stripChargePerCM() (charge_pcm, the strip decoding)
 //   and as the packed 8-bit slot it decodes (charge_raw), which for a pixel hit is the cluster charge per cm in units
 //   of Hit::kPixelChargeUnit (Hit::setupAsPixel()).
 // - The beam spot, as MkFitEventOfHitsProducer set it into the EventOfHits (mkfit::BeamSpot), and where it came
@@ -241,13 +241,13 @@ namespace mkfit_fwff {
         L.err.push_back({{e[0], e[1], e[2], e[3], e[4], e[5]}});
         L.detid.push_back(rh->geographicalId().rawId());
         L.det_in_layer.push_back(h.detIDinLayer());
-        L.charge_pcm.push_back(h.chargePerCM());
+        L.charge_pcm.push_back(h.stripChargePerCM());
         L.span_rows.push_back(h.spanRows());
         L.span_cols.push_back(h.spanCols());
-        // The packed slot back from Hit::chargePerCM(), which is 0 for slot 0 and
-        // ((slot - 1) << 3) + kMinChargePerCM otherwise; Hit has no accessor for the slot itself.
-        const unsigned int cpcm = h.chargePerCM();
-        const unsigned int slot = cpcm == 0 ? 0 : ((cpcm - mkfit::Hit::minChargePerCM()) >> 3) + 1;
+        // The packed slot back from Hit::stripChargePerCM(), which is 0 for slot 0 and
+        // ((slot - 1) << 3) + kStripMinChargePerCM otherwise; Hit has no accessor for the slot itself.
+        const unsigned int cpcm = h.stripChargePerCM();
+        const unsigned int slot = cpcm == 0 ? 0 : ((cpcm - mkfit::Hit::stripMinChargePerCM()) >> 3) + 1;
         L.charge_raw.push_back(slot);
         if (pixel) {
           ++nPix;
