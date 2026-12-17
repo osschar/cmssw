@@ -18,18 +18,30 @@
 #include "convertHits.h"
 
 namespace {
-  struct ConvertHitTraits {
+  class ConvertHitTraits {
+  public:
+    ConvertHitTraits(const MkFitGeometry& geom) : geom_(geom) {}
     using Clusters = SiPixelClusterCollectionNew;
     using Cluster = Clusters::data_type;
 
     static constexpr bool applyCCC() { return false; }
-    static float chargeScale(DetId) { return 0; }
-    static const Cluster& cluster(const Clusters& prod, unsigned int index) { return prod.data()[index]; }
-    static std::nullptr_t clusterCharge(const Cluster&, float) { return nullptr; }
-    static bool passCCC(std::nullptr_t) { return true; }
-    static void setDetails(mkfit::Hit& mhit, const Cluster& clu, int shortId, std::nullptr_t) {
-      mhit.setupAsPixel(shortId, clu.sizeX(), clu.sizeY());
+    // 1 / the module's thickness in cm (2 ModuleShape::dz of mkFit's geometry); 0 when not known
+    float chargeScale(DetId id) const {
+      const auto& li = geom_.trackerInfo().layer(geom_.mkFitLayerNumber(id));
+      const auto& mi = li.module_info(li.short_id(id.rawId()));
+      const float t = mi.shapeid < li.n_shapes() ? 2.f * li.module_shape(mi.shapeid).dz : 0.f;
+      return t > 0.f ? 1.f / t : 0.f;
     }
+    static const Cluster& cluster(const Clusters& prod, unsigned int index) { return prod.data()[index]; }
+    // the cluster's charge per cm of thickness in electrons; -1 when not known
+    static float clusterCharge(const Cluster& clu, float scale) { return scale > 0.f ? clu.charge() * scale : -1.f; }
+    static bool passCCC(float) { return true; }
+    static void setDetails(mkfit::Hit& mhit, const Cluster& clu, int shortId, float charge) {
+      mhit.setupAsPixel(shortId, clu.sizeX(), clu.sizeY(), charge);
+    }
+
+  private:
+    const MkFitGeometry& geom_;
   };
 }  // namespace
 
@@ -84,7 +96,7 @@ void MkFitSiPixelHitConverter::produce(edm::StreamID iID, edm::Event& iEvent, co
 
   std::vector<float> dummy;
   auto const& hits = iEvent.get(pixelRecHitToken_);
-  auto pixelClusterID = mkfit::convertHits(ConvertHitTraits{},
+  auto pixelClusterID = mkfit::convertHits(ConvertHitTraits{mkFitGeom},
                                            hits,
                                            iEvent.get(pixelClusterToken_),
                                            hitWrapper.hits(),

@@ -1127,7 +1127,7 @@ namespace mkfit {
   bool passStripChargePCMfromTrack(
       int itrack, bool isBarrel, unsigned int pcm, unsigned int pcmMin, const MPlexLV &pPar, const MPlexHS &msErr) {
     //skip the overflow case
-    if (pcm >= Hit::maxChargePerCM())
+    if (pcm >= Hit::stripMaxChargePerCM())
       return true;
 
     float qSF;
@@ -1205,7 +1205,7 @@ namespace mkfit {
         if (itrack < N_proc && hit_cnt < m_XHitSize[itrack]) {
           const auto &hit = layer_of_hits.refHit(m_XHitArr.At(itrack, hit_cnt, 0));
           mhp.addInputAt(itrack, hit);
-          charge_pcm[itrack] = hit.chargePerCM();
+          charge_pcm[itrack] = hit.stripChargePerCM();
         }
       }
 
@@ -1280,7 +1280,7 @@ namespace mkfit {
               // rescale strip charge to track parameters and reapply the cut
               if (isCompatible && layer_of_hits.layer_info().has_charge()) {
                 isCompatible = passStripChargePCMfromTrack(
-                    itrack, layer_of_hits.is_barrel(), charge_pcm[itrack], Hit::minChargePerCM(), propPar, m_msErr);
+                    itrack, layer_of_hits.is_barrel(), charge_pcm[itrack], Hit::stripMinChargePerCM(), propPar, m_msErr);
               }
             }
 
