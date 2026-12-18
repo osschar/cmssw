@@ -119,6 +119,7 @@ namespace mkfit {
       std::map<std::string, partition_seeds_func> seed_partitioners;
       std::map<std::string, filter_candidates_func> candidate_filters;
       std::map<std::string, clean_duplicates_func> duplicate_cleaners;
+      std::map<std::string, clean_duplicates_func> duplicate_markers;
       std::map<std::string, track_score_func> track_scorers;
 
       std::mutex catalog_mutex;
@@ -146,9 +147,13 @@ namespace mkfit {
     GET_FC;
     fc.candidate_filters.insert({name, func});
   }
-  void IterationConfig::register_duplicate_cleaner(const std::string &name, clean_duplicates_func func) {
+  void IterationConfig::register_duplicate_cleaner(const std::string &name,
+                                                   clean_duplicates_func cleaner,
+                                                   clean_duplicates_func marker) {
     GET_FC;
-    fc.duplicate_cleaners.insert({name, func});
+    fc.duplicate_cleaners.insert({name, cleaner});
+    if (marker)
+      fc.duplicate_markers.insert({name, marker});
   }
   void IterationConfig::register_track_scorer(const std::string &name, track_score_func func) {
     GET_FC;
@@ -187,6 +192,11 @@ namespace mkfit {
     GET_FC;
     return resolve_func_name(fc.duplicate_cleaners, name, __func__);
   }
+  clean_duplicates_func IterationConfig::get_duplicate_marker(const std::string &name) {
+    GET_FC;
+    auto ii = fc.duplicate_markers.find(name);
+    return ii != fc.duplicate_markers.end() ? ii->second : nullptr;
+  }
   track_score_func IterationConfig::get_track_scorer(const std::string &name) {
     GET_FC;
     return resolve_func_name(fc.track_scorers, name, __func__);
@@ -214,9 +224,11 @@ namespace mkfit {
             m_post_bkfit_filter ? "SET" : "NOT SET");
 
     m_duplicate_cleaner = get_duplicate_cleaner(m_duplicate_cleaner_name);
-    dprintf(" Set duplicate_cleaner for '%s' %s\n",
+    m_duplicate_marker = get_duplicate_marker(m_duplicate_cleaner_name);
+    dprintf(" Set duplicate_cleaner for '%s' %s, marker %s\n",
             m_duplicate_cleaner_name.c_str(),
-            m_duplicate_cleaner ? "SET" : "NOT SET");
+            m_duplicate_cleaner ? "SET" : "NOT SET",
+            m_duplicate_marker ? "SET" : "NOT SET");
 
     m_default_track_scorer = get_track_scorer(m_default_track_scorer_name);
     const track_score_func final_pick_scorer = get_track_scorer(m_final_pick_track_scorer_name);
@@ -228,17 +240,22 @@ namespace mkfit {
       sp.m_post_bkfit_track_scorer = post_bkfit_scorer ? post_bkfit_scorer : sp.m_track_scorer;
     }
 
-    // The duplicate cleaners compare Track::score(); a named scorer re-scores the
-    // tracks first, so the re-scoring is part of m_duplicate_cleaner wherever it is called.
+    // The duplicate cleaners compare Track::score(); a named scorer re-scores the tracks first, so the re-scoring is
+    // part of m_duplicate_cleaner and m_duplicate_marker wherever they are called.
     m_duplicate_cleaner_track_scorer = get_track_scorer(m_duplicate_cleaner_track_scorer_name);
-    if (m_duplicate_cleaner && m_duplicate_cleaner_track_scorer) {
-      m_duplicate_cleaner =
-          [cleaner = m_duplicate_cleaner, scorer = m_duplicate_cleaner_track_scorer](
-              TrackVec &tracks, const IterationConfig &itconf, const TrackerInfo &trk_inf, const BeamSpot &bspot) {
-            for (auto &t : tracks)
-              t.setScore(getScoreCand(scorer, t));
-            cleaner(tracks, itconf, trk_inf, bspot);
-          };
+    if (m_duplicate_cleaner_track_scorer) {
+      auto rescored = [scorer = m_duplicate_cleaner_track_scorer](clean_duplicates_func func) -> clean_duplicates_func {
+        if (!func)
+          return func;
+        return [func, scorer](
+                   TrackVec &tracks, const IterationConfig &itconf, const TrackerInfo &trk_inf, const BeamSpot &bspot) {
+          for (auto &t : tracks)
+            t.setScore(getScoreCand(scorer, t));
+          func(tracks, itconf, trk_inf, bspot);
+        };
+      };
+      m_duplicate_cleaner = rescored(m_duplicate_cleaner);
+      m_duplicate_marker = rescored(m_duplicate_marker);
     }
     dprintf(" Set track scorers: default '%s', final pick '%s', post bkfit '%s', duplicate cleaner '%s'\n",
             m_default_track_scorer_name.c_str(),

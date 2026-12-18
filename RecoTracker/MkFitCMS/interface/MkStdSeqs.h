@@ -31,6 +31,29 @@ namespace mkfit {
 
     void remove_duplicates(TrackVec &tracks);
 
+    // Each duplicate cleaner is its mark_ function followed by remove_duplicates(). A mark_ function flags the
+    // duplicates with Track::setDuplicateValue() and never clears a flag. Both are registered under the cleaner's name.
+    void mark_duplicates(TrackVec &tracks,
+                         const IterationConfig &itconf,
+                         const TrackerInfo &trk_inf,
+                         const BeamSpot &bspot);
+    void mark_duplicates_sharedhits(TrackVec &tracks,
+                                    const IterationConfig &itconf,
+                                    const TrackerInfo &trk_inf,
+                                    const BeamSpot &bspot);
+    void mark_duplicates_sharedhits_pixelseed(TrackVec &tracks,
+                                              const IterationConfig &itconf,
+                                              const TrackerInfo &trk_inf,
+                                              const BeamSpot &bspot);
+    void mark_duplicates_sharedhits_pixelpriority(TrackVec &tracks,
+                                                  const IterationConfig &itconf,
+                                                  const TrackerInfo &trk_inf,
+                                                  const BeamSpot &bspot);
+    void mark_duplicates_sharedhits_pixelpriority_ptadaptive(TrackVec &tracks,
+                                                             const IterationConfig &itconf,
+                                                             const TrackerInfo &trk_inf,
+                                                             const BeamSpot &bspot);
+
     void clean_duplicates(TrackVec &tracks,
                           const IterationConfig &itconf,
                           const TrackerInfo &trk_inf,

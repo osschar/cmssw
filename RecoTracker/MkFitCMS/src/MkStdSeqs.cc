@@ -354,11 +354,12 @@ namespace mkfit {
     //=========================================================================
 
     void remove_duplicates(TrackVec &tracks) {
-      tracks.erase(std::remove_if(tracks.begin(), tracks.end(), [](auto track) { return track.getDuplicateValue(); }),
-                   tracks.end());
+      tracks.erase(
+          std::remove_if(tracks.begin(), tracks.end(), [](const Track &track) { return track.getDuplicateValue(); }),
+          tracks.end());
     }
 
-    void clean_duplicates(TrackVec &tracks, const IterationConfig &, const TrackerInfo &, const BeamSpot &) {
+    void mark_duplicates(TrackVec &tracks, const IterationConfig &, const TrackerInfo &, const BeamSpot &) {
       const auto ntracks = tracks.size();
       float eta1, phi1, pt1, deta, dphi, dr2;
 
@@ -434,7 +435,13 @@ namespace mkfit {
           }  //end of else
         }  //end of loop over track2
       }  //end of loop over track1
+    }
 
+    void clean_duplicates(TrackVec &tracks,
+                          const IterationConfig &itconf,
+                          const TrackerInfo &trk_inf,
+                          const BeamSpot &bspot) {
+      mark_duplicates(tracks, itconf, trk_inf, bspot);
       remove_duplicates(tracks);
     }
 
@@ -442,10 +449,10 @@ namespace mkfit {
     // SHARED HITS DUPLICATE CLEANING
     //=========================================================================
 
-    void clean_duplicates_sharedhits(TrackVec &tracks,
-                                     const IterationConfig &itconf,
-                                     const TrackerInfo &,
-                                     const BeamSpot &) {
+    void mark_duplicates_sharedhits(TrackVec &tracks,
+                                    const IterationConfig &itconf,
+                                    const TrackerInfo &,
+                                    const BeamSpot &) {
       const float fraction = itconf.dc_fracSharedHits;
       const auto ntracks = tracks.size();
 
@@ -505,7 +512,13 @@ namespace mkfit {
           }
         }  // end sharing hits loop
       }  // end trk loop
+    }
 
+    void clean_duplicates_sharedhits(TrackVec &tracks,
+                                     const IterationConfig &itconf,
+                                     const TrackerInfo &trk_inf,
+                                     const BeamSpot &bspot) {
+      mark_duplicates_sharedhits(tracks, itconf, trk_inf, bspot);
       remove_duplicates(tracks);
     }
 
@@ -755,10 +768,10 @@ namespace mkfit {
     // and phi at the point of closest approach to the beam spot in the direction
     // tests.
     template <bool pixelPriority, bool ptAdaptive>
-    void clean_duplicates_sharedhits_pixelseed_impl(TrackVec &tracks,
-                                                    const IterationConfig &itconf,
-                                                    const TrackerInfo &trk_inf,
-                                                    const BeamSpot &bspot) {
+    void mark_duplicates_sharedhits_pixelseed_impl(TrackVec &tracks,
+                                                   const IterationConfig &itconf,
+                                                   const TrackerInfo &trk_inf,
+                                                   const BeamSpot &bspot) {
       const int n = tracks.size();
       DupCleaner<pixelPriority, ptAdaptive> dc(tracks, itconf, trk_inf, bspot);
 
@@ -789,7 +802,6 @@ namespace mkfit {
             for (int u : p)
               dc.pair(t, u);
           }
-          remove_duplicates(tracks);
           return;
         }
       }
@@ -835,43 +847,68 @@ namespace mkfit {
           dc.pair(std::min(a, b), std::max(a, b));
         }
       }
+    }
 
-      remove_duplicates(tracks);
+    void mark_duplicates_sharedhits_pixelseed(TrackVec &tracks,
+                                              const IterationConfig &itconf,
+                                              const TrackerInfo &trk_inf,
+                                              const BeamSpot &bspot) {
+      mark_duplicates_sharedhits_pixelseed_impl<false, false>(tracks, itconf, trk_inf, bspot);
     }
 
     void clean_duplicates_sharedhits_pixelseed(TrackVec &tracks,
                                                const IterationConfig &itconf,
                                                const TrackerInfo &trk_inf,
                                                const BeamSpot &bspot) {
-      clean_duplicates_sharedhits_pixelseed_impl<false, false>(tracks, itconf, trk_inf, bspot);
+      mark_duplicates_sharedhits_pixelseed(tracks, itconf, trk_inf, bspot);
+      remove_duplicates(tracks);
+    }
+
+    void mark_duplicates_sharedhits_pixelpriority(TrackVec &tracks,
+                                                  const IterationConfig &itconf,
+                                                  const TrackerInfo &trk_inf,
+                                                  const BeamSpot &bspot) {
+      mark_duplicates_sharedhits_pixelseed_impl<true, false>(tracks, itconf, trk_inf, bspot);
     }
 
     void clean_duplicates_sharedhits_pixelpriority(TrackVec &tracks,
                                                    const IterationConfig &itconf,
                                                    const TrackerInfo &trk_inf,
                                                    const BeamSpot &bspot) {
-      clean_duplicates_sharedhits_pixelseed_impl<true, false>(tracks, itconf, trk_inf, bspot);
+      mark_duplicates_sharedhits_pixelpriority(tracks, itconf, trk_inf, bspot);
+      remove_duplicates(tracks);
+    }
+
+    void mark_duplicates_sharedhits_pixelpriority_ptadaptive(TrackVec &tracks,
+                                                             const IterationConfig &itconf,
+                                                             const TrackerInfo &trk_inf,
+                                                             const BeamSpot &bspot) {
+      mark_duplicates_sharedhits_pixelseed_impl<true, true>(tracks, itconf, trk_inf, bspot);
     }
 
     void clean_duplicates_sharedhits_pixelpriority_ptadaptive(TrackVec &tracks,
                                                               const IterationConfig &itconf,
                                                               const TrackerInfo &trk_inf,
                                                               const BeamSpot &bspot) {
-      clean_duplicates_sharedhits_pixelseed_impl<true, true>(tracks, itconf, trk_inf, bspot);
+      mark_duplicates_sharedhits_pixelpriority_ptadaptive(tracks, itconf, trk_inf, bspot);
+      remove_duplicates(tracks);
     }
 
     namespace {
       CMS_SA_ALLOW struct register_duplicate_cleaners {
         register_duplicate_cleaners() {
-          IterationConfig::register_duplicate_cleaner("phase1:clean_duplicates", clean_duplicates);
-          IterationConfig::register_duplicate_cleaner("phase1:clean_duplicates_sharedhits",
-                                                      clean_duplicates_sharedhits);
+          IterationConfig::register_duplicate_cleaner("phase1:clean_duplicates", clean_duplicates, mark_duplicates);
+          IterationConfig::register_duplicate_cleaner(
+              "phase1:clean_duplicates_sharedhits", clean_duplicates_sharedhits, mark_duplicates_sharedhits);
           IterationConfig::register_duplicate_cleaner("phase1:clean_duplicates_sharedhits_pixelseed",
-                                                      clean_duplicates_sharedhits_pixelseed);
+                                                      clean_duplicates_sharedhits_pixelseed,
+                                                      mark_duplicates_sharedhits_pixelseed);
           IterationConfig::register_duplicate_cleaner("phase2:clean_duplicates_sharedhits_pixelpriority",
-                                                      clean_duplicates_sharedhits_pixelpriority);
+                                                      clean_duplicates_sharedhits_pixelpriority,
+                                                      mark_duplicates_sharedhits_pixelpriority);
           IterationConfig::register_duplicate_cleaner("phase2:clean_duplicates_sharedhits_pixelpriority_ptadaptive",
-                                                      clean_duplicates_sharedhits_pixelpriority_ptadaptive);
+                                                      clean_duplicates_sharedhits_pixelpriority_ptadaptive,
+                                                      mark_duplicates_sharedhits_pixelpriority_ptadaptive);
         }
       } rdc_instance;
     }  // namespace

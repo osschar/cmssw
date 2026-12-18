@@ -204,6 +204,8 @@ namespace mkfit {
     filter_candidates_func m_pre_bkfit_filter, m_post_bkfit_filter;
     // - duplicate cleaning: called directly from top-level per-iteration steering code.
     clean_duplicates_func m_duplicate_cleaner;
+    // - the same cleaner without the erase: marks the duplicates (Track::getDuplicateValue()) and keeps them.
+    clean_duplicates_func m_duplicate_marker;
     // - default track scoring function, can be overriden in SteeringParams for each eta region.
     track_score_func m_default_track_scorer;
     // - track scorers per task. The final-pick and post-backward-fit ones are resolved into
@@ -308,13 +310,17 @@ namespace mkfit {
     static void register_seed_cleaner(const std::string &name, clean_seeds_func func);
     static void register_seed_partitioner(const std::string &name, partition_seeds_func func);
     static void register_candidate_filter(const std::string &name, filter_candidates_func func);
-    static void register_duplicate_cleaner(const std::string &name, clean_duplicates_func func);
+    // The marker is the cleaner without its final erase; a cleaner registered without one has none.
+    static void register_duplicate_cleaner(const std::string &name,
+                                           clean_duplicates_func cleaner,
+                                           clean_duplicates_func marker = nullptr);
     static void register_track_scorer(const std::string &name, track_score_func func);
 
     static clean_seeds_func get_seed_cleaner(const std::string &name);
     static partition_seeds_func get_seed_partitioner(const std::string &name);
     static filter_candidates_func get_candidate_filter(const std::string &name);
     static clean_duplicates_func get_duplicate_cleaner(const std::string &name);
+    static clean_duplicates_func get_duplicate_marker(const std::string &name);
     static track_score_func get_track_scorer(const std::string &name);
   };
 
