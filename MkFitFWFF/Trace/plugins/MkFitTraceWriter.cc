@@ -22,17 +22,18 @@
 
 namespace mkfit_fwff {
 
-  MkFitTraceWriter::MkFitTraceWriter(edm::ParameterSet const& iPS, [[maybe_unused]] edm::ActivityRegistry& iAR)
+  MkFitTraceWriter::MkFitTraceWriter(edm::ParameterSet const& iPS, edm::ActivityRegistry& iAR)
       : fileName_(iPS.getUntrackedParameter<std::string>("fileName")),
         printDigest_(iPS.getUntrackedParameter<bool>("printDigest")) {
     options_.compression = iPS.getUntrackedParameter<int>("compression");
     options_.maxUnzippedPageSize = iPS.getUntrackedParameter<unsigned int>("maxPageSize");
     options_.threads = iPS.getUntrackedParameter<int>("writerThreads");
-#ifndef MKFIT_TRACE
-    throw cms::Exception("Configuration")
-        << "MkFitTraceWriter: this build has no mkFit trace. Build MkFitCore, MkFitCMS, RecoTracker/MkFit and "
-           "MkFitFWFF/Trace with -DMKFIT_TRACE (e.g. scram b USER_CXXFLAGS=-DMKFIT_TRACE in an area of its own).";
+#ifdef MKFIT_TRACE
+    options_.trace = true;
 #else
+    // A build without the trace: the file holds the dump only (the input, truth and hit-origin tables).
+    options_.trace = false;
+#endif
     try {
       writer_ = std::make_unique<TraceRNTupleWriter>(
           fileName_, options_, [this](const mkfit::TraceStore& r, const TraceRNTupleWriter::EventDone& d) {
@@ -41,14 +42,16 @@ namespace mkfit_fwff {
     } catch (std::exception const& e) {
       throw cms::Exception("Configuration") << "MkFitTraceWriter: " << e.what();
     }
+#ifdef MKFIT_TRACE
     if (mkfit::trace_sink())
       throw cms::Exception("Configuration") << "MkFitTraceWriter: another mkFit trace sink is registered";
     mkfit::set_trace_sink([this](const mkfit::TraceStore& s, const mkfit::TraceEventInfo& i) { writer_->write(s, i); });
-    iAR.watchPostEndJob(this, &MkFitTraceWriter::finish);
-    edm::LogInfo("MkFitTraceWriter") << "writing the mkFit trace to " << fileName_ << " (compression "
-                                     << options_.compression << ", pages up to " << options_.maxUnzippedPageSize
-                                     << " B, " << options_.threads << " writer threads)";
 #endif
+    iAR.watchPostEndJob(this, &MkFitTraceWriter::finish);
+    edm::LogInfo("MkFitTraceWriter") << "writing " << (options_.trace ? "the mkFit trace and the dump" : "the dump")
+                                     << " to " << fileName_ << " (compression " << options_.compression
+                                     << ", pages up to " << options_.maxUnzippedPageSize << " B, " << options_.threads
+                                     << " writer threads)";
   }
 
   MkFitTraceWriter::~MkFitTraceWriter() {
@@ -86,19 +89,19 @@ namespace mkfit_fwff {
 
   int MkFitTraceWriter::writeTruth(const TraceTruthTables& truth) {
     if (!writer_)
-      throw cms::Exception("LogicError") << "MkFitTraceWriter: the trace file is not open";
+      throw cms::Exception("LogicError") << "MkFitTraceWriter: the file is not open";
     return writer_->writeTruth(truth);
   }
 
   int MkFitTraceWriter::writeInputs(const TraceInputTables& inputs, bool* geomWritten) {
     if (!writer_)
-      throw cms::Exception("LogicError") << "MkFitTraceWriter: the trace file is not open";
+      throw cms::Exception("LogicError") << "MkFitTraceWriter: the file is not open";
     return writer_->writeInputs(inputs, geomWritten);
   }
 
   int MkFitTraceWriter::writeHitOrigin(const TraceHitOriginTables& origin) {
     if (!writer_)
-      throw cms::Exception("LogicError") << "MkFitTraceWriter: the trace file is not open";
+      throw cms::Exception("LogicError") << "MkFitTraceWriter: the file is not open";
     return writer_->writeHitOrigin(origin);
   }
 
@@ -109,14 +112,15 @@ namespace mkfit_fwff {
     mkfit::set_trace_sink(nullptr);
 #endif
     writer_->close();
-    edm::LogInfo("MkFitTraceWriter") << "wrote the mkFit trace of " << writer_->nEventsWritten() << " events to "
-                                     << fileName_;
+    edm::LogInfo("MkFitTraceWriter") << "wrote " << (options_.trace ? "the mkFit trace and the dump" : "the dump")
+                                     << " to " << fileName_ << " (" << writer_->nEventsWritten() << " traced events)";
     writer_.reset();
   }
 
   void MkFitTraceWriter::fillDescriptions(edm::ConfigurationDescriptions& descriptions) {
     edm::ParameterSetDescription desc;
-    desc.addUntracked<std::string>("fileName", "mkfit-trace.root")->setComment("the ROOT file of the trace RNTuples");
+    desc.addUntracked<std::string>("fileName", "mkfit-trace.root")
+        ->setComment("the ROOT file of the RNTuples: the dump, and in a trace build the trace");
     desc.addUntracked<bool>("printDigest", false)
         ->setComment("print a digest line per event and record vector, computed from the store in memory");
     desc.addUntracked<int>("compression", 501)

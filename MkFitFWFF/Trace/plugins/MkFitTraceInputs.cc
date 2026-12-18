@@ -22,6 +22,8 @@
 //   the EventOfHits product's parents (bs_parent below: 1 found, 0 not, -1 no parentage recorded).
 // - The dead regions as mkFit uses them: the EventOfHits keeps only the bins they make dead
 //   (LayerOfHits::isBinDead()), not the regions MkFitEventOfHitsProducer gave it, so the bins are written.
+// - InputSeeds: when the module is given seeds (the configs take the producer's seeds parameter), the seeds of that
+//   MkFitSeedWrapper as the producer receives them, before mkFit's seed cleaning: label, state, hits.
 // - The geometry: the md5 of the file TrackerInfo::write_bin_file(geometryVersion) writes for the job's TrackerInfo,
 //   computed again when TrackerRecoGeometryRecord changes; the file itself once per md5 (TraceRNTupleWriter's
 //   Geometry). With geometryVersion as the dumper (RecoTracker/MkFit/test/DumpMkFitGeometry) was given, the md5 is the
@@ -32,7 +34,7 @@
 //     cluster_idx_mismatch=<hits whose cluster index is not their index> eoh_mismatch=<layers whose EventOfHits hit
 //     count or hit vector is not the wrapper's> n_hits_pixel=<n> n_hits_outer=<n> bs=<x>,<y>,<z>,<sigmaZ>,<width x>,
 //     <width y>,<dxdz>,<dydz> dead_bins=<n> dead_layers=<layers with one> geom_md5=<md5> geom_version=<stamp>
-//     geom_bytes=<n> geom_written=<0|1> pass=<the inputs' pass> ms=<time>
+//     geom_bytes=<n> geom_written=<0|1> input_seeds=<seeds written> pass=<the inputs' pass> ms=<time>
 // and one more:
 //   MKFITINPUTSBS <run>:<lumi>:<event> <module> eoh=<eoh_label> eoh_type=<the producer's module type>
 //     bs_label=<bs_label> bsp_label=<bsp_label> bs_parent=<1|0|-1> bsp=<x0>,<y0>,<z0>,<sigmaZ>,<width x>,<width y>,
@@ -64,6 +66,7 @@
 #include "RecoTracker/MkFit/interface/MkFitGeometry.h"
 #include "RecoTracker/MkFit/interface/MkFitHitWrapper.h"
 #include "RecoTracker/MkFit/interface/MkFitOutputWrapper.h"
+#include "RecoTracker/MkFit/interface/MkFitSeedWrapper.h"
 #include "RecoTracker/MkFitCore/interface/Hit.h"
 #include "RecoTracker/MkFitCore/interface/HitStructures.h"
 #include "RecoTracker/MkFitCore/interface/TrackerInfo.h"
@@ -116,6 +119,8 @@ namespace mkfit_fwff {
     const edm::EDGetTokenT<MkFitEventOfHits> eventOfHitsToken_;
     const edm::InputTag beamSpotTag_;
     edm::EDGetTokenT<reco::BeamSpot> beamSpotToken_;
+    const edm::InputTag seedsTag_;
+    edm::EDGetTokenT<MkFitSeedWrapper> seedsToken_;
     const edm::ESGetToken<MkFitGeometry, TrackerRecoGeometryRecord> mkFitGeomToken_;
 
     mutable std::mutex geomMutex_;
@@ -135,9 +140,12 @@ namespace mkfit_fwff {
         stripLayerToken_(consumes(iConfig.getParameter<edm::InputTag>("stripHits"))),
         eventOfHitsToken_(consumes(iConfig.getParameter<edm::InputTag>("eventOfHits"))),
         beamSpotTag_(iConfig.getParameter<edm::InputTag>("beamSpot")),
+        seedsTag_(iConfig.getParameter<edm::InputTag>("seeds")),
         mkFitGeomToken_(esConsumes()) {
     if (!beamSpotTag_.label().empty())
       beamSpotToken_ = consumes(beamSpotTag_);
+    if (!seedsTag_.label().empty())
+      seedsToken_ = consumes(seedsTag_);
   }
 
   void MkFitTraceInputs::fillDescriptions(edm::ConfigurationDescriptions& descriptions) {
@@ -153,6 +161,10 @@ namespace mkfit_fwff {
         ->setComment(
             "the reco::BeamSpot whose values are written next to mkFit's: the one the EventOfHits' producer reads, "
             "checked against that producer's parameter set at every event; empty: none is read");
+    desc.add<edm::InputTag>("seeds", edm::InputTag())
+        ->setComment(
+            "the producer's MkFitSeedWrapper: its seeds, before mkFit's seed cleaning, are written as InputSeeds; "
+            "empty: none");
     desc.add<std::string>("geometryVersion", "")
         ->setComment(
             "the stamp written into the geometry file whose md5 is taken; as DumpMkFitGeometry's geometryVersion");
@@ -350,6 +362,8 @@ namespace mkfit_fwff {
     T.geom_md5 = geom->md5;
     T.geom_version = geometryVersion_;
     T.geom_bin = &geom->bin;
+    if (!seedsTag_.label().empty())
+      T.input_seeds = &iEvent.get(seedsToken_).seeds();
 
     bool geomWritten = false;
     const int pass = writer->writeInputs(T, &geomWritten);
@@ -359,7 +373,8 @@ namespace mkfit_fwff {
                   sizeof(buf),
                   "MKFITINPUTS %u:%u:%llu %s hits=%lld layers=%d cluster_idx_mismatch=%lld eoh_mismatch=%d "
                   "n_hits_pixel=%d n_hits_outer=%d bs=%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g dead_bins=%zu "
-                  "dead_layers=%d geom_md5=%s geom_version=%s geom_bytes=%zu geom_written=%d pass=%d ms=%.1f",
+                  "dead_layers=%d geom_md5=%s geom_version=%s geom_bytes=%zu geom_written=%d input_seeds=%zu pass=%d "
+                  "ms=%.1f",
                   T.run,
                   T.lumi,
                   T.event,
@@ -384,6 +399,7 @@ namespace mkfit_fwff {
                   T.geom_version.c_str(),
                   geom->bin.size(),
                   geomWritten ? 1 : 0,
+                  T.input_seeds ? T.input_seeds->size() : std::size_t(0),
                   pass,
                   std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
     char buf2[2048];

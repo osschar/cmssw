@@ -93,6 +93,8 @@ namespace mkfit_fwff {
       std::vector<std::int32_t> outLabels;
       // The cleaned seeds and the output tracks, copied in write().
       std::vector<TrackRow> seeds, tracks;
+      // The seeds given to mkFit, in writeInputs() only.
+      std::vector<TrackRow> inputSeeds;
       // The truth, in writeTruth() only: the tables, and their sim tracks as rows.
       const TraceTruthTables* truth = nullptr;
       std::vector<TrackRow> simTracks;
@@ -797,21 +799,46 @@ namespace mkfit_fwff {
       throw std::runtime_error("TraceRNTupleWriter: cannot create " + fileName);
     TDirectory& dir = *I.file;
 
-    // The RNTuples are created, and committed at close, in the order the file has always had them. The list for the
+    // The RNTuples are created, and committed at close, in the order the file has always had them; InputSeeds came
+    // last. Without the trace, the record RNTuples, Events, Seeds and Tracks are not created. The list for the
     // threads orders them by size.
-    using TS = mkfit::TraceStore;
-    auto metas = std::make_unique<RecordTuple<TrCandMeta>>("TrCandMeta", &TS::trCandMetas_, dir, I.opt);
-    auto stages = std::make_unique<RecordTuple<TrCandStage>>("TrCandStage", &TS::trCandStages_, dir, I.opt);
-    auto states = std::make_unique<RecordTuple<TrCandState>>("TrCandState", &TS::trCandStates_, dir, I.opt);
-    auto searches = std::make_unique<RecordTuple<TrLayerSearch>>("TrLayerSearch", &TS::trLayerSearches_, dir, I.opt);
-    auto hits = std::make_unique<RecordTuple<TrHitMatch>>("TrHitMatch", &TS::trHitMatches_, dir, I.opt);
-    auto kalman = std::make_unique<RecordTuple<TrKalmanUpdate>>("TrKalmanUpdate", &TS::trKalmanUpdates_, dir, I.opt);
-    auto bkfit = std::make_unique<RecordTuple<TrBkFitUpdate>>("TrBkFitUpdate", &TS::trBkFitUpdates_, dir, I.opt);
-    auto events = std::make_unique<EventsTuple>(dir, I.opt);
-    auto seeds = std::make_unique<TrackTuple>(
-        "Seeds", "the seed's index after mkFit's seed cleaning, TrCandMeta::seed", &Batch::seeds, dir, I.opt);
-    auto tracks =
-        std::make_unique<TrackTuple>("Tracks", "the track's index in mkFit's output", &Batch::tracks, dir, I.opt);
+    if (I.opt.trace) {
+      using TS = mkfit::TraceStore;
+      auto metas = std::make_unique<RecordTuple<TrCandMeta>>("TrCandMeta", &TS::trCandMetas_, dir, I.opt);
+      auto stages = std::make_unique<RecordTuple<TrCandStage>>("TrCandStage", &TS::trCandStages_, dir, I.opt);
+      auto states = std::make_unique<RecordTuple<TrCandState>>("TrCandState", &TS::trCandStates_, dir, I.opt);
+      auto searches =
+          std::make_unique<RecordTuple<TrLayerSearch>>("TrLayerSearch", &TS::trLayerSearches_, dir, I.opt);
+      auto hits = std::make_unique<RecordTuple<TrHitMatch>>("TrHitMatch", &TS::trHitMatches_, dir, I.opt);
+      auto kalman =
+          std::make_unique<RecordTuple<TrKalmanUpdate>>("TrKalmanUpdate", &TS::trKalmanUpdates_, dir, I.opt);
+      auto bkfit = std::make_unique<RecordTuple<TrBkFitUpdate>>("TrBkFitUpdate", &TS::trBkFitUpdates_, dir, I.opt);
+      auto events = std::make_unique<EventsTuple>(dir, I.opt);
+      auto seeds = std::make_unique<TrackTuple>(
+          "Seeds", "the seed's index after mkFit's seed cleaning, TrCandMeta::seed", &Batch::seeds, dir, I.opt);
+      auto tracks =
+          std::make_unique<TrackTuple>("Tracks", "the track's index in mkFit's output", &Batch::tracks, dir, I.opt);
+      I.fileOrder = {metas.get(),
+                     stages.get(),
+                     states.get(),
+                     searches.get(),
+                     hits.get(),
+                     kalman.get(),
+                     bkfit.get(),
+                     events.get(),
+                     seeds.get(),
+                     tracks.get()};
+      I.tuples.push_back(std::move(searches));
+      I.tuples.push_back(std::move(states));
+      I.tuples.push_back(std::move(hits));
+      I.tuples.push_back(std::move(kalman));
+      I.tuples.push_back(std::move(bkfit));
+      I.tuples.push_back(std::move(stages));
+      I.tuples.push_back(std::move(metas));
+      I.tuples.push_back(std::move(events));
+      I.tuples.push_back(std::move(seeds));
+      I.tuples.push_back(std::move(tracks));
+    }
     auto truthHits = std::make_unique<TruthHitsTuple>(dir, I.opt);
     auto simTracks = std::make_unique<TrackTuple>(
         "SimTracks", "the sim track's index, also its label", &Batch::simTracks, dir, I.opt);
@@ -820,42 +847,27 @@ namespace mkfit_fwff {
     auto inputs = std::make_unique<InputsTuple>(dir, I.opt);
     auto geometry = std::make_unique<GeometryTuple>(dir, I.opt);
     auto origin = std::make_unique<HitOriginTuple>(dir, I.opt);
-    I.fileOrder = {metas.get(),
-                   stages.get(),
-                   states.get(),
-                   searches.get(),
-                   hits.get(),
-                   kalman.get(),
-                   bkfit.get(),
-                   events.get(),
-                   seeds.get(),
-                   tracks.get(),
-                   truthHits.get(),
-                   simTracks.get(),
-                   truthSeeds.get(),
-                   inHits.get(),
-                   inputs.get(),
-                   geometry.get(),
-                   origin.get()};
-    I.tuples.push_back(std::move(searches));
-    I.tuples.push_back(std::move(states));
-    I.tuples.push_back(std::move(hits));
-    I.tuples.push_back(std::move(kalman));
-    I.tuples.push_back(std::move(bkfit));
-    I.tuples.push_back(std::move(stages));
-    I.tuples.push_back(std::move(metas));
-    I.tuples.push_back(std::move(events));
-    I.tuples.push_back(std::move(seeds));
-    I.tuples.push_back(std::move(tracks));
+    auto inputSeeds = std::make_unique<TrackTuple>(
+        "InputSeeds", "the seed's index in the input seed collection", &Batch::inputSeeds, dir, I.opt);
+    for (Tuple* t : {static_cast<Tuple*>(truthHits.get()),
+                     static_cast<Tuple*>(simTracks.get()),
+                     static_cast<Tuple*>(truthSeeds.get()),
+                     static_cast<Tuple*>(inHits.get()),
+                     static_cast<Tuple*>(inputs.get()),
+                     static_cast<Tuple*>(geometry.get()),
+                     static_cast<Tuple*>(origin.get()),
+                     static_cast<Tuple*>(inputSeeds.get())})
+      I.fileOrder.push_back(t);
     I.truthTuples.push_back(std::move(truthHits));
     I.truthTuples.push_back(std::move(simTracks));
     I.truthTuples.push_back(std::move(truthSeeds));
     I.inputTuples.push_back(std::move(inHits));
     I.inputTuples.push_back(std::move(inputs));
     I.inputTuples.push_back(std::move(geometry));
+    I.inputTuples.push_back(std::move(inputSeeds));
     I.originTuple = std::move(origin);
 
-    if (I.opt.threads > 0) {
+    if (I.opt.threads > 0 && !I.tuples.empty()) {
       const int n = std::min<int>(I.opt.threads, I.tuples.size());
       I.workerTuples.resize(n);
       I.queues.resize(n);
@@ -882,6 +894,8 @@ namespace mkfit_fwff {
     Impl& I = *m_impl;
     const auto t0 = Clock::now();
     std::unique_lock<std::mutex> lock(I.mutex);
+    if (!I.opt.trace)
+      throw std::runtime_error("TraceRNTupleWriter::write: the file was opened without the trace");
     if (I.closed)
       throw std::runtime_error("TraceRNTupleWriter::write after close");
     if (I.error)
@@ -1049,6 +1063,7 @@ namespace mkfit_fwff {
     b.lumi = inputs.lumi;
     b.event = inputs.event;
     b.inputs = &inputs;
+    setRows(b.inputSeeds, inputs.input_seeds);
     b.writeGeom = inputs.geom_bin != nullptr && !inputs.geom_md5.empty() && !I.geomMd5s.count(inputs.geom_md5);
     for (auto& t : I.inputTuples)
       t->fill(b, I.fileMutex);

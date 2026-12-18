@@ -4,15 +4,16 @@
 // Package:    MkFitFWFF/Trace
 // Class:      MkFitTraceWriter
 //
-// A service that writes the mkFit V2p2 trace of every MkFitProducer in the job into one ROOT file of plain RNTuples
-// (TraceRNTupleWriter.h has the layout). It registers mkFit's trace sink (MkFitCore/interface/TraceStore.h), which
+// A service that writes the dump of mkFit's inputs and their truth, and in a trace build the mkFit V2p2 trace of every
+// MkFitProducer in the job, into one ROOT file of plain RNTuples (TraceRNTupleWriter.h has the layout). In a trace
+// build it registers mkFit's trace sink (MkFitCore/interface/TraceStore.h), which
 // each MkFitProducer calls at the end of its event with its stream's store. With writerThreads > 0 the sink takes the
 // store's record vectors by swap and returns; the writer's threads write them (TraceRNTupleWriter.h). The producer
 // clears its store at the start of each event and does not read it after the sink. The file is closed at the end of
 // the job, after the queued events are written.
 //
-// Needs a build with -DMKFIT_TRACE in MkFitCore, MkFitCMS and RecoTracker/MkFit; without it the service refuses to
-// start.
+// The trace needs a build with -DMKFIT_TRACE in MkFitCore, MkFitCMS and RecoTracker/MkFit. Without it the file holds
+// the dump only: the tables the modules below give it, and no record RNTuples, Events, Seeds or Tracks.
 //
 // With printDigest, it also prints for each event and record vector a digest line computed from the store in
 // memory, in the format mkFitTraceDigest prints from the file:
@@ -25,7 +26,7 @@
 // Modules in this plugin library reach the service as edm::Service<mkfit_fwff::MkFitTraceWriter>: MkFitTraceTruth
 // gives it the truth of each traced event (writeTruth()), MkFitTraceInputs mkFit's inputs of it (writeInputs():
 // the hits, the beam spot, the dead bins, the geometry), and MkFitTraceHitOrigin the origin of each hit's charge
-// (writeHitOrigin()), which it writes into the same file.
+// (writeHitOrigin()), which it writes into the same file. These modules need no trace build.
 
 #include "FWCore/ParameterSet/interface/ConfigurationDescriptions.h"
 #include "FWCore/ParameterSet/interface/ParameterSet.h"
@@ -46,16 +47,16 @@ namespace mkfit_fwff {
 
     static void fillDescriptions(edm::ConfigurationDescriptions& descriptions);
 
-    // Writes the truth of one traced event into the trace file (TraceRNTupleWriter::writeTruth()). Thread safe.
-    // Throws when the writer is not open (a build without the trace).
+    // Writes the truth of one event into the file (TraceRNTupleWriter::writeTruth()). Thread safe. Throws when the
+    // writer is closed.
     int writeTruth(const TraceTruthTables& truth);
 
-    // Writes mkFit's inputs of one traced event into the trace file (TraceRNTupleWriter::writeInputs()). Thread
-    // safe. Throws when the writer is not open (a build without the trace).
+    // Writes mkFit's inputs of one event into the file (TraceRNTupleWriter::writeInputs()). Thread safe. Throws when
+    // the writer is closed.
     int writeInputs(const TraceInputTables& inputs, bool* geomWritten = nullptr);
 
-    // Writes the origin of each hit's charge of one traced event into the trace file
-    // (TraceRNTupleWriter::writeHitOrigin()). Thread safe. Throws when the writer is not open.
+    // Writes the origin of each hit's charge of one event into the file (TraceRNTupleWriter::writeHitOrigin()).
+    // Thread safe. Throws when the writer is closed.
     int writeHitOrigin(const TraceHitOriginTables& origin);
 
   private:

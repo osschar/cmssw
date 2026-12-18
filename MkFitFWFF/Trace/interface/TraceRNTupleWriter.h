@@ -1,8 +1,10 @@
 #ifndef MkFitFWFF_Trace_TraceRNTupleWriter_h
 #define MkFitFWFF_Trace_TraceRNTupleWriter_h
 
-// Writes the mkFit V2p2 trace (RecoTracker/MkFitCore/interface/TraceStore.h)
-// into one ROOT file, as plain RNTuples:
+// Writes the mkFit V2p2 trace (RecoTracker/MkFitCore/interface/TraceStore.h),
+// the dump of mkFit's inputs and their truth, or both, into one ROOT file, as
+// plain RNTuples. With Options::trace false the file has no trace: the record
+// RNTuples, Events, Seeds and Tracks are not created, and write() throws.
 //
 // - one RNTuple per record type, named as the record (TrCandMeta, TrCandStage,
 //   TrCandState, TrLayerSearch, TrHitMatch, TrKalmanUpdate, TrBkFitUpdate), one
@@ -101,6 +103,9 @@
 //   read).
 //   "Geometry", one entry per distinct geom_md5 in the file, written with the
 //   first event that has it: md5, version, and bin, the bytes of that file.
+//   "InputSeeds", one entry per seed given to mkFit, before its seed cleaning,
+//   when the inputs carry them (TraceInputTables::input_seeds), with the fields
+//   of Seeds; idx is the seed's index in the input seed collection.
 //
 // - the origin of each hit's charge, written by writeHitOrigin() when a module
 //   gives it (TraceHitOriginTables below; cmsRun: MkFitTraceHitOrigin), keyed
@@ -268,6 +273,10 @@ namespace mkfit_fwff {
     std::string geom_md5, geom_version;
     // The bytes of the geometry file; written into Geometry when its md5 is not there yet. May be null.
     const std::vector<std::uint8_t>* geom_bin = nullptr;
+
+    // The seeds given to mkFit, before its seed cleaning (MkFitSeedWrapper::seeds()); written into InputSeeds. May
+    // be null.
+    const std::vector<mkfit::Track>* input_seeds = nullptr;
   };
 
   // The origin of each hit's charge in one traced event, for TraceRNTupleWriter::writeHitOrigin(); the RNTuple
@@ -308,6 +317,8 @@ namespace mkfit_fwff {
       int threads = 4;
       // Events taken from stores and not yet written, at most (threads > 0).
       int maxEventsInFlight = 2;
+      // Whether the file holds a trace: the record RNTuples, Events, Seeds and Tracks, and write().
+      bool trace = true;
     };
 
     // One event, once its records are in every RNTuple.
