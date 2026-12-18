@@ -53,12 +53,24 @@ namespace mkfit {
     void import_seeds(const TrackVec &in_seeds, const bool seeds_sorted, std::function<insert_seed_foo> insert_seed);
 
     // filter for rearranging cands that will / will not do backward search.
-    int filter_comb_cands(filter_candidates_func filter, bool attempt_all_cands);
+    // The masks, when given, are indexed by CombCandidate::seed_origin_index() and sized by the caller; only the seeds
+    // still present are written. filter_mask: the index of the candidate that passed (0 the best, k > 0 promoted), or
+    // -1 (removed). gate_mask, with the backward-search gate on: 1 the search's candidate kept, 0 the one from before
+    // the search restored.
+    int filter_comb_cands(filter_candidates_func filter,
+                          bool attempt_all_cands,
+                          std::vector<signed char> *filter_mask = nullptr,
+                          std::vector<signed char> *gate_mask = nullptr);
+    // After the backward search, before the export: repacks each seed's best candidate (EventOfCombCandidates).
+    void repack_best_cands_post_bkw_search() { m_event_of_comb_cands.repackBestCandsPostBkwSearch(); }
 
     void find_min_max_hots_size();
 
     void select_best_comb_cands(bool clear_m_tracks = false, bool remove_missing_hits = false);
     void export_best_comb_cands(TrackVec &out_vec, bool remove_missing_hits = false);
+    // Each seed's best candidate into slots[seed_origin_index()]; slots are sized by the caller, and the slots of seeds
+    // no longer present are left as they are. Does not touch the trace.
+    void export_best_comb_cands_to_slots(TrackVec &slots, bool remove_missing_hits = false) const;
     void export_tracks(TrackVec &out_vec);
     void import_tracks(const TrackVec &in_vec);
 

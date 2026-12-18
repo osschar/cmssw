@@ -361,7 +361,10 @@ namespace mkfit {
 
   //------------------------------------------------------------------------------
 
-  int MkBuilder::filter_comb_cands(filter_candidates_func filter, bool attempt_all_cands) {
+  int MkBuilder::filter_comb_cands(filter_candidates_func filter,
+                                   bool attempt_all_cands,
+                                   std::vector<signed char> *filter_mask,
+                                   std::vector<signed char> *gate_mask) {
     EventOfCombCandidates &eoccs = m_event_of_comb_cands;
     int i = 0, place_pos = 0;
 
@@ -374,11 +377,18 @@ namespace mkfit {
 
     std::vector<int> removed_cnts(m_job->num_regions());
     while (i < eoccs.size()) {
-      if (eoccs.cands_in_backward_rep())
+      const int seed = eoccs[i].seed_origin_index();
+      if (eoccs.cands_in_backward_rep() && !eoccs.bestCandsRepacked())
         eoccs[i].repackCandPostBkwSearch(0);
-      if (bkw_gate && !eoccs.passesBkwSearchGate(i, eoccs[i].front(), m_job->m_trk_info))
-        eoccs.restorePreBkwSearchCand(i);  // leaves one candidate
+      if (bkw_gate) {
+        const bool kept = eoccs.passesBkwSearchGate(i, eoccs[i].front(), m_job->m_trk_info);
+        if (!kept)
+          eoccs.restorePreBkwSearchCand(i);  // leaves one candidate
+        if (gate_mask)
+          gate_mask->at(seed) = kept ? 1 : 0;
+      }
       bool passed = filter(eoccs[i].front(), *m_job);
+      int passed_idx = passed ? 0 : -1;
 
       if (!passed && attempt_all_cands) {
         for (int j = 1; j < (int)eoccs[i].size(); ++j) {
@@ -387,10 +397,13 @@ namespace mkfit {
           if (filter(eoccs[i][j], *m_job)) {
             eoccs[i][0] = eoccs[i][j];  // overwrite front, no need to std::swap() them
             passed = true;
+            passed_idx = j;
             break;
           }
         }
       }
+      if (filter_mask)
+        filter_mask->at(seed) = passed_idx;
       if (passed) {
         if (place_pos != i)
           std::swap(eoccs[place_pos], eoccs[i]);
@@ -471,6 +484,15 @@ namespace mkfit {
         }
 #endif
       }
+    }
+  }
+
+  void MkBuilder::export_best_comb_cands_to_slots(TrackVec &slots, bool remove_missing_hits) const {
+    const EventOfCombCandidates &eoccs = m_event_of_comb_cands;
+    assert(!eoccs.cands_in_backward_rep() || eoccs.bestCandsRepacked());
+    for (int i = 0; i < eoccs.size(); i++) {
+      if (!eoccs[i].empty())
+        slots.at(eoccs[i].seed_origin_index()) = eoccs[i].front().exportTrack(remove_missing_hits);
     }
   }
 

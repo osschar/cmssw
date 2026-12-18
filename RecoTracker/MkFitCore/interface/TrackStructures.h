@@ -705,6 +705,7 @@ namespace mkfit {
 
       m_size = new_capacity;
       m_n_seeds_inserted = 0;
+      m_best_cands_repacked = false;
     }
 
     void resizeAfterFiltering(int n_removed) {
@@ -738,7 +739,14 @@ namespace mkfit {
     void endBkwSearch() {
       // There is no CombCand::endBkwSearch(), setup correctly in CombCand::reset().
       m_cands_in_backward_rep = false;
+      m_best_cands_repacked = false;
     }
+
+    // After the backward search: CombCandidate::repackCandPostBkwSearch() of each best candidate, once. The candidates
+    // of a seed share hit nodes and a repack re-orients them, so only the last candidate repacked has a valid chain;
+    // MkBuilder::filter_comb_cands() repacks another candidate only to promote it over the best one.
+    void repackBestCandsPostBkwSearch();
+    bool bestCandsRepacked() const { return m_best_cands_repacked; }
 
     void scaleErrors(float scale) {
       for (int i = 0; i < m_size; ++i)
@@ -769,6 +777,7 @@ namespace mkfit {
     int m_size = 0;
     int m_n_seeds_inserted = 0;
     bool m_cands_in_backward_rep = false;
+    bool m_best_cands_repacked = false;
     std::vector<TrackCand> m_pre_bkw_cands;   // best candidates before the backward search, forward representation
     std::vector<int> m_bkw_min_pixel_layers;  // pixel layers the backward search must add (empty: no gate)
   };

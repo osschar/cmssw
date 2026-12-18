@@ -354,6 +354,14 @@ namespace mkfit {
       cc.beginBkwSearch();
     }
     m_cands_in_backward_rep = true;
+    m_best_cands_repacked = false;
+  }
+
+  void EventOfCombCandidates::repackBestCandsPostBkwSearch() {
+    assert(m_cands_in_backward_rep && !m_best_cands_repacked);
+    for (int i = 0; i < m_size; ++i)
+      m_candidates[i].repackCandPostBkwSearch(0);
+    m_best_cands_repacked = true;
   }
 
   bool EventOfCombCandidates::passesBkwSearchGate(int i, const TrackCand &tc, const TrackerInfo &trk_info) const {
