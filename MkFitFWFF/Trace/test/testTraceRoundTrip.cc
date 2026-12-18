@@ -26,7 +26,7 @@ namespace {
     for (int p = 0; p < 6; ++p)
       s.parameters[p] = f(i, p);
     float* e = s.errArray_nc();
-    for (int p = 0; p < 21; ++p)
+    for (unsigned int p = 0; p < decltype(mkfit::TrackState::errors)::rep_type::kSize; ++p)
       e[p] = f(i, 10 + p);
     s.charge = (i % 2) ? 1 : -1;
     s.valid = (i % 3) != 0;
