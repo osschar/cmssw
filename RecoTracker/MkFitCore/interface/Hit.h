@@ -110,7 +110,7 @@ namespace mkfit {
     static constexpr int kClusterSizeBits = 5;
     static constexpr int kMaxClusterSize = (1 << kClusterSizeBits) - 1;
 
-    // A pixel hit keeps its cluster's charge per cm of sensor thickness in charge_pcm, in units of
+    // A pixel hit keeps its cluster's charge per cm of sensor thickness in charge_slot, in units of
     // kPixelChargeUnit electrons per cm (a MIP crossing at normal incidence gives about 8), with
     // kPixelChargeMax meaning that value or more, and kPixelChargeUnknown when the producer gave none.
     static constexpr float kPixelChargeUnit = 1e5f;
@@ -119,24 +119,25 @@ namespace mkfit {
 
     struct PackedData {
       unsigned int detid_in_layer : kDetIdInLayerBits;
-      // strips (phase 1): set_/get_strip_charge_pcm(); pixels: setupAsPixel(); the phase-2 outer tracker has none
-      unsigned int charge_pcm : kChargePerCMBits;
+      // The packed charge, whose meaning depends on the hit type. Strips (phase 1): set_/get_strip_charge_pcm();
+      // pixels: setupAsPixel(); the phase-2 outer tracker has none.
+      unsigned int charge_slot : kChargePerCMBits;
       unsigned int span_rows : kClusterSizeBits;
       unsigned int span_cols : kClusterSizeBits;
 
-      PackedData() : detid_in_layer(0), charge_pcm(0), span_rows(0), span_cols(0) {}
+      PackedData() : detid_in_layer(0), charge_slot(0), span_rows(0), span_cols(0) {}
 
       void set_strip_charge_pcm(int cpcm) {
         if (cpcm < kStripMinChargePerCM)
-          charge_pcm = 0;
+          charge_slot = 0;
         else
-          charge_pcm = std::min((1 << kChargePerCMBits) - 1, ((cpcm - kStripMinChargePerCM) >> 3) + 1);
+          charge_slot = std::min((1 << kChargePerCMBits) - 1, ((cpcm - kStripMinChargePerCM) >> 3) + 1);
       }
       unsigned int get_strip_charge_pcm() const {
-        if (charge_pcm == 0)
+        if (charge_slot == 0)
           return 0;
         else
-          return ((charge_pcm - 1) << 3) + kStripMinChargePerCM;
+          return ((charge_slot - 1) << 3) + kStripMinChargePerCM;
       }
     };
 
@@ -153,15 +154,20 @@ namespace mkfit {
     // pixel hits: the cluster's charge per cm of sensor thickness in electrons, rounded to kPixelChargeUnit and
     // capped at kPixelChargeMax units; -1 when not known
     float pixelChargePerCM() const {
-      return pdata_.charge_pcm == kPixelChargeUnknown ? -1.f : pdata_.charge_pcm * kPixelChargeUnit;
+      return pdata_.charge_slot == kPixelChargeUnknown ? -1.f : pdata_.charge_slot * kPixelChargeUnit;
     }
+
+    // The packed charge slot itself, kChargePerCMBits wide, which stripChargePerCM() and pixelChargePerCM() decode.
+    unsigned int chargeSlot() const { return pdata_.charge_slot; }
+    // Sets the packed charge slot as given, e.g. one chargeSlot() returned.
+    void setChargeSlot(unsigned int slot) { pdata_.charge_slot = slot; }
 
     // charge_per_cm: the cluster's charge per cm of sensor thickness in electrons; < 0 when not known
     void setupAsPixel(unsigned int id, int rows, int cols, float charge_per_cm = -1.f) {
       pdata_.detid_in_layer = id;
-      pdata_.charge_pcm = charge_per_cm < 0.f
-                              ? kPixelChargeUnknown
-                              : int(std::min(float(kPixelChargeMax), charge_per_cm * (1.f / kPixelChargeUnit) + 0.5f));
+      pdata_.charge_slot = charge_per_cm < 0.f
+                               ? kPixelChargeUnknown
+                               : int(std::min(float(kPixelChargeMax), charge_per_cm * (1.f / kPixelChargeUnit) + 0.5f));
       pdata_.span_rows = std::min(kMaxClusterSize, rows - 1);
       pdata_.span_cols = std::min(kMaxClusterSize, cols - 1);
     }
